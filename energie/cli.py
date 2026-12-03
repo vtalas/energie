@@ -1,5 +1,6 @@
 """python -m energie <PDF files or folders> — gas, electricity and water consumption from invoices."""
 import argparse
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -35,14 +36,19 @@ def main(argv=None):
     ap.add_argument('paths', nargs='+', help='PDF invoices or folders with them (a library root works too)')
     ap.add_argument('--out', default='out', help='output folder; with several commodities one subfolder each')
     ap.add_argument('--cache', default='cache', help='cache folder for Markdown and extracted JSON')
-    ap.add_argument('--docling', default=DEFAULT_DOCLING, help='docling-serve URL')
-    ap.add_argument('--model', default=DEFAULT_MODEL, help='MLX model for extraction')
+    ap.add_argument('--docling', default=DEFAULT_DOCLING, help='docling-serve URL, local or hosted')
+    ap.add_argument('--docling-key', default=os.environ.get('ENERGIE_DOCLING_KEY'), help='docling API key (env ENERGIE_DOCLING_KEY)')
+    ap.add_argument('--docling-auth', choices=['x-api-key', 'bearer'], default='x-api-key', help='how the docling key is sent')
+    ap.add_argument('--model', default=DEFAULT_MODEL, help='model: MLX model id, or the model name of --llm-url')
+    ap.add_argument('--llm-url', default=os.environ.get('ENERGIE_LLM_URL'), help='OpenAI-compatible API base URL instead of local MLX (env ENERGIE_LLM_URL)')
+    ap.add_argument('--llm-key', default=os.environ.get('ENERGIE_LLM_KEY'), help='API key for --llm-url (env ENERGIE_LLM_KEY)')
     ap.add_argument('--komodita', choices=COMMODITIES, help='skip detection, treat every PDF as this commodity')
     ap.add_argument('--readings', help='CSV with manual meter readings (datum;plynomer|elektromer|vodomer;stav_m3|stav_kwh)')
     ap.add_argument('--refresh', action='store_true', help='ignore the extraction cache')
     args = ap.parse_args(argv)
 
-    engine = Engine(args.cache, args.docling, args.model, log=lambda m: print(m, file=sys.stderr))
+    engine = Engine(args.cache, args.docling, args.model, log=lambda m: print(m, file=sys.stderr),
+                    docling_key=args.docling_key, docling_auth=args.docling_auth, llm_url=args.llm_url, llm_key=args.llm_key)
     groups, unknown = defaultdict(list), []
     files = collect(args.paths)
     for i, f in enumerate(files, 1):

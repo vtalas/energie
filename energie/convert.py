@@ -1,12 +1,16 @@
 """PDF -> Markdown through a local docling-serve instance."""
 import json
 import os
+import urllib.error
 import urllib.request
 import uuid
 
 
-def convert_pdf(path, base_url, timeout=900):
-    """Send one PDF to docling-serve /v1/convert/file and return its Markdown."""
+def convert_pdf(path, base_url, timeout=900, api_key=None, auth='x-api-key'):
+    """Send one PDF to docling-serve /v1/convert/file and return its Markdown.
+
+    auth: 'x-api-key' (docling-serve, IBM watsonx) or 'bearer' (Authorization: Bearer, e.g. RunDocling).
+    """
     with open(path, 'rb') as f:
         data = f.read()
 
@@ -23,12 +27,19 @@ def convert_pdf(path, base_url, timeout=900):
         data=body,
         headers={'Content-Type': f'multipart/form-data; boundary={boundary}', 'Accept': 'application/json'},
     )
-    api_key = os.environ.get('DOCLING_API_KEY')
+    api_key = api_key or os.environ.get('DOCLING_API_KEY')
     if api_key:
-        req.add_header('X-Api-Key', api_key)
+        if auth == 'bearer':
+            req.add_header('Authorization', f'Bearer {api_key}')
+        else:
+            req.add_header('X-Api-Key', api_key)
 
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        result = json.load(resp)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            result = json.load(resp)
+    except urllib.error.HTTPError as err:
+        hint = ' (chybí nebo nesedí API klíč)' if err.code in (401, 403) else ''
+        raise RuntimeError(f'docling {base_url}: HTTP {err.code}{hint}') from None
     if result.get('status') not in ('success', 'partial_success'):
         raise RuntimeError(f'docling-serve failed on {path}: {result.get("status")} {result.get("errors")}')
     return result['document']['md_content']

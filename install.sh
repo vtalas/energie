@@ -10,6 +10,10 @@
 #   ENERGIE_APP=<path.app>         where the launcher goes (default ~/Applications/Energie.app)
 #   ENERGIE_SKIP_MODELS=1          do not download the language model now (it downloads on first use)
 #   ENERGIE_NO_OPEN=1              do not open the app at the end
+#
+# --remote (or ENERGIE_MODE=remote): only the app, without the local model and docling. PDF conversion and
+# reading then go to services set in the app's Settings. Works on Intel Macs and needs about 1 GB.
+#   curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zsh -s -- --remote
 set -euo pipefail
 
 REPO="vtalas/energie"
@@ -19,6 +23,8 @@ PREFIX="${ENERGIE_PREFIX:-$DATA/app}"
 APP="${ENERGIE_APP:-$HOME/Applications/Energie.app}"
 PYTHON_VERSION=3.12
 MODEL="mlx-community/Qwen3-4B-Instruct-2507-4bit"
+MODE="${ENERGIE_MODE:-local}"
+[[ "${1:-}" == --remote ]] && MODE=remote
 
 step() { print -P "\n%F{blue}==>%f %B$1%b" }
 note() { print -P "    $1" }
@@ -27,17 +33,24 @@ fail() { print -P "\n%F{red}✗%f $1" >&2; exit 1 }
 # 1. Requirements
 step "Kontroluji požadavky"
 [[ "$(uname -s)" == Darwin ]] || fail "Energie běží jen na macOS."
-[[ "$(uname -m)" == arm64 ]] || fail "Je potřeba Mac s Apple Silicon (M1 a novější). Lokální model (MLX) na Intelu neběží."
 macos=$(sw_vers -productVersion)
 (( ${macos%%.*} >= 14 )) || fail "Je potřeba macOS 14 Sonoma nebo novější, tento Mac má $macos."
 mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
-(( mem_gb >= 8 )) || fail "Je potřeba aspoň 8 GB paměti, tento Mac má $mem_gb GB."
 mkdir -p "$PREFIX"
 free_gb=$(df -g "$PREFIX" | awk 'NR==2 {print $4}')
-installed=0; [[ -x "$PREFIX/.venv-docling/bin/docling-serve" ]] && installed=1
-(( installed || free_gb >= 10 )) || fail "Je potřeba aspoň 10 GB volného místa, volno je $free_gb GB."
-note "macOS $macos · Apple Silicon · $mem_gb GB paměti · $free_gb GB volného místa"
-(( mem_gb >= 16 )) || note "%F{yellow}S $mem_gb GB paměti bude čtení faktur pomalejší.%f"
+if [[ $MODE == remote ]]; then
+  (( free_gb >= 2 )) || fail "Je potřeba aspoň 2 GB volného místa, volno je $free_gb GB."
+  note "macOS $macos · $(uname -m) · varianta bez lokálního modelu (--remote)"
+else
+  [[ "$(uname -m)" == arm64 ]] || fail "Lokální model (MLX) potřebuje Mac s Apple Silicon (M1 a novější).
+  Na tomto Macu jde nainstalovat varianta se vzdálenými službami:
+  curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | zsh -s -- --remote"
+  (( mem_gb >= 8 )) || fail "Lokální model potřebuje aspoň 8 GB paměti, tento Mac má $mem_gb GB. Zkuste variantu --remote."
+  installed=0; [[ -x "$PREFIX/.venv-docling/bin/docling-serve" ]] && installed=1
+  (( installed || free_gb >= 10 )) || fail "Je potřeba aspoň 10 GB volného místa, volno je $free_gb GB."
+  note "macOS $macos · Apple Silicon · $mem_gb GB paměti · $free_gb GB volného místa"
+  (( mem_gb >= 16 )) || note "%F{yellow}S $mem_gb GB paměti bude čtení faktur pomalejší.%f"
+fi
 
 # 2. uv (Python and package manager)
 UV="$(command -v uv || true)"
@@ -67,16 +80,20 @@ fi
 rsync -a --delete --exclude .venv --exclude .venv-docling "$tmp/src/" "$PREFIX/"
 
 # 4. Python environments: the app and docling-serve live apart, their dependencies would clash
-step "Instaluji Python a knihovny (poprvé to trvá pár minut, stahuje se asi 2,5 GB)"
+if [[ $MODE == remote ]]; then step "Instaluji Python a knihovny"; else step "Instaluji Python a knihovny (poprvé to trvá pár minut, stahuje se asi 2,5 GB)"; fi
 "$UV" venv --quiet --allow-existing --python "$PYTHON_VERSION" "$PREFIX/.venv"
 "$UV" pip install --quiet --python "$PREFIX/.venv/bin/python" -r "$PREFIX/requirements.txt"
 note "aplikace ✓"
+if [[ $MODE != remote ]]; then
+"$UV" pip install --quiet --python "$PREFIX/.venv/bin/python" -r "$PREFIX/requirements-local.txt"
+note "lokální model (MLX) ✓"
 "$UV" venv --quiet --allow-existing --python "$PYTHON_VERSION" "$PREFIX/.venv-docling"
 "$UV" pip install --quiet --python "$PREFIX/.venv-docling/bin/python" -r "$PREFIX/requirements-docling.txt"
 note "docling-serve ✓"
+fi
 
 # 5. Language model, so that the first invoice does not wait for a 2.3 GB download
-if [[ "${ENERGIE_SKIP_MODELS:-}" != 1 ]]; then
+if [[ $MODE != remote && "${ENERGIE_SKIP_MODELS:-}" != 1 ]]; then
   step "Stahuji jazykový model ($MODEL, asi 2,3 GB)"
   "$PREFIX/.venv/bin/python" -c "from huggingface_hub import snapshot_download; snapshot_download('$MODEL')" 2>/dev/null
   note "model ✓"
@@ -88,5 +105,6 @@ step "Vytvářím aplikaci"
 note "$APP"
 
 print -P "\n%F{green}✓%f %BEnergie je nainstalovaná.%b Spustíte ji ze Spotlightu nebo ze složky Aplikace ve vaší domovské složce."
+[[ $MODE == remote ]] && note "%F{yellow}V aplikaci otevřete Nastavení a zadejte vzdálený docling a API pro čtení faktur.%f"
 note "Aktualizace: spusťte tento instalátor znovu. Odinstalace: \"$PREFIX/scripts/uninstall.sh\""
 [[ "${ENERGIE_NO_OPEN:-}" == 1 ]] || open "$APP"

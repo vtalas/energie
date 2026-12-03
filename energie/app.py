@@ -36,7 +36,11 @@ DEFAULTS = {
     # Run when docling-serve does not answer; empty = start it yourself.
     'docling_start': str(Path(__file__).resolve().parent.parent / 'scripts' / 'start_docling.sh'),
     'model': DEFAULT_MODEL,
+    # Optional remote services. Empty = everything local. Keys are stored in config.json (mode 600).
+    'docling_key': None, 'docling_auth': 'x-api-key',
+    'llm_url': None, 'llm_model': None, 'llm_key': None,
 }
+LOCAL_DOCLING = DEFAULT_DOCLING
 STEPS = {'queued': 'čeká', 'converting': 'převádím PDF', 'detecting': 'rozpoznávám', 'reading': 'čtu fakturu'}
 
 
@@ -50,7 +54,9 @@ def load_config():
 
 def save_config(cfg):
     HOME.mkdir(parents=True, exist_ok=True)
-    (HOME / 'config.json').write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
+    path = HOME / 'config.json'
+    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
+    path.chmod(0o600)
 
 
 class State:
@@ -70,7 +76,11 @@ class State:
         return Library(self.cfg['library']) if self.cfg.get('library') else None
 
     def engine(self):
-        return Engine(HOME / 'cache', self.cfg['docling_url'], self.cfg['model'], log=lambda m: print(m, file=sys.stderr))
+        c = self.cfg
+        model = (c.get('llm_model') or c['model']) if c.get('llm_url') else c['model']
+        return Engine(HOME / 'cache', c['docling_url'], model, log=lambda m: print(m, file=sys.stderr),
+                      docling_key=c.get('docling_key'), docling_auth=c.get('docling_auth') or 'x-api-key',
+                      llm_url=c.get('llm_url'), llm_key=c.get('llm_key'))
 
     def job(self, job_id, **changes):
         now = time.time()
@@ -100,6 +110,11 @@ def idle_build(error=None):
 S = State()
 
 
+def is_local(url):
+    from urllib.parse import urlparse
+    return (urlparse(url).hostname or '') in ('127.0.0.1', 'localhost', '::1')
+
+
 def docling_ok(url):
     try:
         with urllib.request.urlopen(url.rstrip('/') + '/health', timeout=3) as r:
@@ -110,6 +125,9 @@ def docling_ok(url):
 
 def ensure_docling():
     url, start = S.cfg['docling_url'], S.cfg.get('docling_start')
+    if not is_local(url):
+        S.docling = 'remote'  # hosted service: nothing to start, errors surface per request
+        return
     if docling_ok(url):
         S.docling = 'ok'
         return
@@ -117,7 +135,11 @@ def ensure_docling():
         S.docling = 'down'
         raise RuntimeError(f'docling-serve na {url} neběží')
     S.docling = 'starting'
-    subprocess.Popen(['/bin/zsh', start], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    started = subprocess.run(['/bin/zsh', start], capture_output=True, text=True, timeout=60, start_new_session=True)
+    if started.returncode:
+        S.docling = 'down'
+        raise RuntimeError('Lokální docling není nainstalovaný nebo nejde spustit. V Nastavení zadejte vzdálenou službu. '
+                           + (started.stderr or started.stdout).strip()[:200])
     for _ in range(120):
         time.sleep(1)
         if docling_ok(url):
@@ -313,6 +335,48 @@ async def import_files(files: list[UploadFile] = File(...)):
     return {'jobs': added}
 
 
+def public_settings():
+    c = S.cfg
+    return {
+        'docling_mode': 'local' if is_local(c['docling_url']) else 'remote',
+        'docling_url': '' if is_local(c['docling_url']) else c['docling_url'], 'docling_auth': c.get('docling_auth') or 'x-api-key',
+        'docling_key_set': bool(c.get('docling_key')),
+        'llm_mode': 'remote' if c.get('llm_url') else 'local', 'llm_url': c.get('llm_url') or '',
+        'llm_model': c.get('llm_model') or '', 'llm_key_set': bool(c.get('llm_key')), 'local_model': c['model'],
+    }
+
+
+@app.get('/api/settings')
+def get_settings():
+    return public_settings()
+
+
+@app.post('/api/settings')
+async def set_settings(request: Request):
+    """Keys: an empty string clears, a missing key or null keeps the stored one."""
+    b = await request.json()
+    c = dict(S.cfg)
+    if b.get('docling_mode') == 'remote':
+        if not (b.get('docling_url') or '').startswith(('http://', 'https://')):
+            raise HTTPException(400, 'Zadejte adresu vzdáleného doclingu (https://…).')
+        c['docling_url'], c['docling_auth'] = b['docling_url'].rstrip('/'), b.get('docling_auth') or 'x-api-key'
+    else:
+        c['docling_url'] = LOCAL_DOCLING
+    if b.get('llm_mode') == 'remote':
+        if not (b.get('llm_url') or '').startswith(('http://', 'https://')) or not b.get('llm_model'):
+            raise HTTPException(400, 'Zadejte adresu API (https://…/v1) a název modelu.')
+        c['llm_url'], c['llm_model'] = b['llm_url'].rstrip('/'), b['llm_model'].strip()
+    else:
+        c['llm_url'] = None
+    for key in ('docling_key', 'llm_key'):
+        if b.get(key) is not None:
+            c[key] = b[key] or None
+    S.cfg = c
+    save_config(c)
+    S.docling = 'remote' if not is_local(c['docling_url']) else 'ok' if docling_ok(c['docling_url']) else 'down'
+    return public_settings()
+
+
 @app.post('/api/rebuild')
 def rebuild():
     queue_rebuild()
@@ -406,7 +470,7 @@ def main(argv=None):
     threading.Thread(target=server.run, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     # No library scan at startup: reports from the last run are shown as they are, rebuilds follow imports or the button.
-    S.docling = 'ok' if docling_ok(S.cfg['docling_url']) else 'down'
+    S.docling = 'remote' if not is_local(S.cfg['docling_url']) else 'ok' if docling_ok(S.cfg['docling_url']) else 'down'
     while not server.started:
         time.sleep(0.05)
     url = f'http://127.0.0.1:{port}/'

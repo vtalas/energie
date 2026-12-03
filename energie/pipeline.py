@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import analyze as an
 from .convert import convert_pdf
+from .llm import make_llm
 from .extract import (PLACE_VERSION, SPECS, cache_suffix, check_invoice_number, classify, detect_commodity, extract,
                       place_address, place_id)
 from .report import render
@@ -24,11 +25,14 @@ def sha_of(path):
 
 
 class Engine:
-    def __init__(self, cache, docling=DEFAULT_DOCLING, model=DEFAULT_MODEL, log=print):
+    def __init__(self, cache, docling=DEFAULT_DOCLING, model=DEFAULT_MODEL, log=print,
+                 docling_key=None, docling_auth='x-api-key', llm_url=None, llm_key=None):
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.docling, self.model, self.log = docling, model, log
-        self.slug = model.split('/')[-1]
+        self.slug = model.split('/')[-1].replace(':', '-')
+        self.docling_key, self.docling_auth = docling_key, docling_auth
+        self.llm = make_llm(model, llm_url, llm_key)
         self.on_step = None  # called with 'converting' / 'reading' when work is not cached
 
     def markdown(self, pdf, sha=None):
@@ -37,7 +41,7 @@ class Engine:
         if not path.exists():
             if self.on_step:
                 self.on_step('converting')
-            path.write_text(convert_pdf(pdf, self.docling), encoding='utf-8')
+            path.write_text(convert_pdf(pdf, self.docling, api_key=self.docling_key, auth=self.docling_auth), encoding='utf-8')
         return path.read_text(encoding='utf-8')
 
     def commodity(self, pdf, sha=None):
@@ -47,7 +51,7 @@ class Engine:
         if path.exists():
             return json.loads(path.read_text())['commodity']
         md = self.markdown(pdf, sha)
-        found = detect_commodity(md) or classify(md, self.model)
+        found = detect_commodity(md) or classify(md, self.llm)
         path.write_text(json.dumps({'commodity': found}))
         return found
 
@@ -58,7 +62,7 @@ class Engine:
             return json.loads(path.read_text(encoding='utf-8'))
         if self.on_step:
             self.on_step('place')
-        place = {'id': place_id(md, commodity), 'address': place_address(md, self.model)}
+        place = {'id': place_id(md, commodity), 'address': place_address(md, self.llm)}
         path.write_text(json.dumps(place, ensure_ascii=False), encoding='utf-8')
         return place
 
@@ -72,7 +76,7 @@ class Engine:
         else:
             if self.on_step:
                 self.on_step('reading')
-            data = extract(md, self.model, commodity=commodity)
+            data = extract(md, self.llm, commodity=commodity)
             path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
         # Caches from before 'is_invoice' existed carry only the per-commodity flag.
         if not (data['is_invoice'] if 'is_invoice' in data else data.get(SPECS[commodity][2])):
@@ -114,7 +118,7 @@ class Engine:
         manual = [r for f in readings for r in an.parse_readings(f)]
         result = an.analyze(invoices, manual, commodity)
         result['manual_readings'] = manual
-        (out / 'report.html').write_text(render(result, skipped, errors, self.model), encoding='utf-8')
+        (out / 'report.html').write_text(render(result, skipped, errors, self.model + (' (vzdálené API)' if self.llm.remote else '')), encoding='utf-8')
         with open(out / 'obdobi.csv', 'w', newline='', encoding='utf-8') as fh:
             w = csv.writer(fh)
             w.writerow(['typ', 'od', 'do', 'dni', L['u'], f'{L["u"]}_den', 'stav_rozdil', 'dodavatel', 'faktura', 'odecet'])

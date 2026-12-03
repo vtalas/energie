@@ -21,7 +21,7 @@ h1 span{display:inline-block;width:10px;height:10px;border-radius:50%;margin-rig
 .btn:hover{border-color:var(--muted)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .pill{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);white-space:nowrap}
-.pill.ok{color:var(--ok);border-color:currentColor}.pill.starting{color:var(--amber);border-color:currentColor}.pill.down{color:var(--muted)}
+.pill.ok{color:var(--ok);border-color:currentColor}.pill.starting{color:var(--amber);border-color:currentColor}.pill.down{color:var(--muted)}.pill.remote{color:var(--amber);border-color:currentColor}
 
 .drop{margin-top:18px;border:2px dashed var(--line);border-radius:14px;background:var(--card);padding:26px 20px;text-align:center;transition:.15s}
 .drop b{font-size:17px;display:block}
@@ -90,6 +90,16 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
 .mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .mini{position:fixed;right:18px;bottom:18px;z-index:15;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:8px 14px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:13px;display:flex;gap:8px;align-items:center}
 .mini .ico{margin:0}
+
+.form fieldset{border:1px solid var(--line);border-radius:12px;padding:12px 14px 14px;margin:14px 0 0}
+.form legend{font-weight:600;padding:0 6px}
+.form .opt{display:flex;gap:8px;align-items:flex-start;margin:6px 0;cursor:pointer}.form .opt small{display:block;color:var(--muted)}
+.form .fields{margin:8px 0 0 26px;display:grid;gap:8px}.form .fields[hidden]{display:none}
+.form label.f{display:grid;gap:3px;font-size:13px;color:var(--muted)}
+.form input[type=text],.form input[type=password],.form select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+.privacy{margin-top:14px;padding:10px 14px;border-radius:8px;background:var(--warnbg);border-left:4px solid var(--warn);font-size:13.5px}
+.privacy[hidden]{display:none}
+.ferr{color:var(--warn);font-size:13px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -99,6 +109,31 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
   <div id="mBody"></div>
   <div class="mfoot"><button class="btn" id="mHide">Skrýt</button><button class="btn primary" id="mClose" hidden>Zavřít</button></div>
 </div></div>
+<div class="modal" id="settings" hidden><div class="dialog form" role="dialog" aria-modal="true" aria-labelledby="sTitle">
+  <div class="mhead"><b id="sTitle">Nastavení</b></div>
+  <p class="eta">Výchozí je všechno lokálně na tomto Macu. Vzdálené služby se hodí pro Mac bez Apple Silicon nebo s málo pamětí.</p>
+  <fieldset><legend>Převod PDF na text (docling)</legend>
+    <label class="opt"><input type="radio" name="docling_mode" value="local"><span>Lokálně<small>docling-serve na tomto Macu, spouští se sám</small></span></label>
+    <label class="opt"><input type="radio" name="docling_mode" value="remote"><span>Vzdálená služba<small>IBM watsonx Docling, RunDocling nebo vlastní server s docling-serve</small></span></label>
+    <div class="fields" id="doclingFields">
+      <label class="f">Adresa<input type="text" name="docling_url" placeholder="https://…"></label>
+      <label class="f">API klíč<input type="password" name="docling_key" autocomplete="off"></label>
+      <label class="f">Jak posílat klíč<select name="docling_auth"><option value="x-api-key">X-Api-Key (docling-serve, IBM)</option><option value="bearer">Authorization: Bearer (RunDocling)</option></select></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>Čtení faktur (jazykový model)</legend>
+    <label class="opt"><input type="radio" name="llm_mode" value="local"><span>Lokální model<small id="localModel"></small></span></label>
+    <label class="opt"><input type="radio" name="llm_mode" value="remote"><span>API kompatibilní s OpenAI<small>OpenAI, OpenRouter, nebo Ollama / LM Studio na jiném počítači</small></span></label>
+    <div class="fields" id="llmFields">
+      <label class="f">Adresa API<input type="text" name="llm_url" placeholder="https://api.openai.com/v1"></label>
+      <label class="f">Model<input type="text" name="llm_model" placeholder="gpt-4.1-mini"></label>
+      <label class="f">API klíč<input type="password" name="llm_key" autocomplete="off"></label>
+    </div>
+  </fieldset>
+  <div class="privacy" id="privacy"></div>
+  <div class="ferr" id="sErr"></div>
+  <div class="mfoot"><button class="btn" id="sCancel">Zrušit</button><button class="btn primary" id="sSave">Uložit</button></div>
+</div></div>
 <button class="mini" id="mini" hidden></button>
 <main>
   <header>
@@ -106,6 +141,7 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
     <span id="docling" class="pill down">docling</span>
     <div class="lib">Knihovna <code id="lib" title=""></code>
       <button class="btn" id="pick">Změnit</button>
+      <button class="btn" id="openSettings">Nastavení</button>
     </div>
   </header>
 
@@ -268,7 +304,7 @@ function render() {
   $('suggested').textContent = state.suggested_library.replace(/^\/Users\/[^/]+/, '~');
   const d = $('docling');
   d.className = 'pill ' + state.docling;
-  d.textContent = {ok: 'docling běží', starting: 'spouštím docling…', down: 'docling stojí', unknown: 'docling'}[state.docling];
+  d.textContent = {ok: 'docling běží', starting: 'spouštím docling…', down: 'docling stojí', remote: 'docling vzdálený', unknown: 'docling'}[state.docling];
   d.title = state.docling === 'down' ? 'Spustí se sám při prvním importu nového PDF' : '';
   renderJobs(); renderTabs(); renderView(); renderModal();
 }
@@ -352,6 +388,39 @@ function renderModal() {
   $('mBody').innerHTML = html;
 }
 
+
+// ---- settings
+const F = () => $('settings').querySelector('.dialog');
+const val = n => F().querySelector(`[name=${n}]`);
+const radio = n => F().querySelector(`[name=${n}]:checked`)?.value;
+function syncSettings() {
+  $('doclingFields').hidden = radio('docling_mode') !== 'remote';
+  $('llmFields').hidden = radio('llm_mode') !== 'remote';
+  const out = [];
+  if (radio('docling_mode') === 'remote') out.push('celé PDF faktury');
+  if (radio('llm_mode') === 'remote') out.push('text faktury');
+  $('privacy').hidden = !out.length;
+  $('privacy').innerHTML = out.length ? `<b>Faktury opustí tento Mac.</b> Vzdálené službě se pošle ${out.join(' a ')}: jméno, adresa, čísla odběrných míst, spotřeba a ceny. Řiďte se jejími podmínkami zpracování dat.` : '';
+}
+$('openSettings').onclick = async () => {
+  const st = await (await fetch('/api/settings')).json();
+  for (const n of ['docling_mode', 'llm_mode']) F().querySelector(`[name=${n}][value=${st[n]}]`).checked = true;
+  for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model']) val(n).value = st[n];
+  for (const n of ['docling_key', 'llm_key']) { val(n).value = ''; val(n).placeholder = st[n + '_set'] ? 'uložený (prázdné = ponechat)' : ''; }
+  $('localModel').textContent = st.local_model + ' přes MLX, potřebuje Apple Silicon';
+  $('sErr').textContent = ''; syncSettings(); $('settings').hidden = false;
+};
+F().addEventListener('change', syncSettings);
+$('sCancel').onclick = () => { $('settings').hidden = true; };
+$('sSave').onclick = async () => {
+  const body = {docling_mode: radio('docling_mode'), llm_mode: radio('llm_mode')};
+  for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model']) body[n] = val(n).value.trim();
+  for (const n of ['docling_key', 'llm_key']) if (val(n).value) body[n] = val(n).value;
+  try { await post('/api/settings', body); $('settings').hidden = true; refresh(); } catch (err) {
+    try { $('sErr').textContent = JSON.parse(err.message).detail; } catch { $('sErr').textContent = err.message; }
+  }
+};
+
 let timer;
 async function refresh() {
   clearTimeout(timer);
@@ -360,6 +429,7 @@ async function refresh() {
   timer = setTimeout(refresh, busy ? 1000 : 4000);
 }
 refresh();
+if (location.hash === '#nastaveni') $('openSettings').click();
 </script>
 </body>
 </html>

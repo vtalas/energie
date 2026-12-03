@@ -170,29 +170,14 @@ CLASSIFY = """Which utility does this Czech document bill? Answer with exactly o
 plyn (natural gas), elektrina (electricity), voda (water and sewage), or jine (anything else: contract, power of attorney, other)."""
 
 
-def classify(markdown, model_id):
+def classify(markdown, llm):
     """Language-model fallback for detect_commodity."""
-    from mlx_lm import generate
-    model, tokenizer = _load(model_id)
     messages = [{'role': 'system', 'content': CLASSIFY}, {'role': 'user', 'content': markdown[:12000]}]
-    prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
-    answer = generate(model, tokenizer, prompt=prompt, max_tokens=5, verbose=False).strip().lower()
+    answer = llm.chat(messages, max_tokens=5).strip().lower()
     for c in ('plyn', 'elektrina', 'voda'):
         if answer.startswith(c[:4]):
             return c
     return None
-
-
-_model = None
-
-
-def _load(model_id):
-    global _model
-    if _model is None or _model[0] != model_id:
-        from mlx_lm import load
-        model, tokenizer = load(model_id)
-        _model = (model_id, model, tokenizer)
-    return _model[1], _model[2]
 
 
 def parse_json(text):
@@ -223,19 +208,15 @@ def normalize(data):
     return data
 
 
-def extract(markdown, model_id, retries=1, commodity='plyn'):
+def extract(markdown, llm, retries=1, commodity='plyn'):
     """Structured invoice data; 'is_invoice' says whether the document is a bill for that commodity."""
-    from mlx_lm import generate
-
-    model, tokenizer = _load(model_id)
     messages = [
         {'role': 'system', 'content': SPECS[commodity][0]},
         {'role': 'user', 'content': 'Invoice in Markdown:\n\n' + markdown[:MAX_CHARS]},
     ]
     last_error = None
     for _ in range(retries + 1):
-        prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
-        output = generate(model, tokenizer, prompt=prompt, max_tokens=4000, verbose=False)
+        output = llm.chat(messages, max_tokens=4000)
         try:
             parsed = parse_json(output)
             if commodity == 'plyn':
@@ -272,13 +253,10 @@ def place_id(markdown, commodity):
     return max(set(found), key=found.count) if found else None
 
 
-def place_address(markdown, model_id):
-    from mlx_lm import generate
-    model, tokenizer = _load(model_id)
+def place_address(markdown, llm):
     messages = [{'role': 'system', 'content': PLACE_PROMPT}, {'role': 'user', 'content': markdown[:20000]}]
-    prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
     try:
-        address = parse_json(generate(model, tokenizer, prompt=prompt, max_tokens=120, verbose=False)).get('address')
+        address = parse_json(llm.chat(messages, max_tokens=120)).get('address')
     except (ValueError, json.JSONDecodeError):
         return None
     return re.sub(r'\s+', ' ', address).strip(' ,') if address else None
