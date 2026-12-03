@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Energie</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a66;--line:#e4e1da;--card:#fff;--accent:#2f6fdf;--accentbg:#eaf1fd;--warn:#b3261e;--warnbg:#fbe9e7;--ok:#2a9d6e;--okbg:#e6f4ee;--amber:#b7791f;
+  --plyn:#e07b22;--elektrina:#2f6fdf;--voda:#16a2b8}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe7;--muted:#a3a19b;--line:#33322f;--card:#1f1f1d;--accent:#6c9cf0;--accentbg:#1e2a3f;--warn:#f28b82;--warnbg:#3a1f1d;--ok:#5cc497;--okbg:#17302a;--amber:#e3a857}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+main{max-width:1060px;margin:0 auto;padding:22px 18px 60px}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+h1{font-size:24px;margin:0;letter-spacing:-.01em}
+h1 span{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;vertical-align:2px}
+.lib{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;min-width:0}
+.lib code{max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:3px 8px;color:var(--fg)}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:5px 11px;font-size:13px}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.pill{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);white-space:nowrap}
+.pill.ok{color:var(--ok);border-color:currentColor}.pill.starting{color:var(--amber);border-color:currentColor}.pill.down{color:var(--muted)}
+
+.drop{margin-top:18px;border:2px dashed var(--line);border-radius:14px;background:var(--card);padding:26px 20px;text-align:center;transition:.15s}
+.drop b{font-size:17px;display:block}
+.drop p{margin:4px 0 12px;color:var(--muted);font-size:14px}
+.drop .kinds{display:flex;justify-content:center;gap:16px;margin-bottom:14px;color:var(--muted);font-size:13px}
+.drop .kinds i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+body.dragging .drop{border-color:var(--accent);background:var(--accentbg)}
+.overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(2px);z-index:10;pointer-events:none}
+.overlay div{border:3px dashed var(--accent);border-radius:20px;padding:50px 70px;font-size:20px;font-weight:600;color:var(--accent);background:var(--card)}
+body.dragging .overlay{display:flex}
+
+.setup{margin-top:18px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:14px;background:var(--card);padding:22px 24px}
+.setup b{font-size:18px}.setup p{margin:6px 0 14px;color:var(--muted)}.setup .row{display:flex;gap:10px;flex-wrap:wrap}.setup .hint{margin:14px 0 0;font-size:13px}
+.jobs{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.jobs .head{display:flex;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.jobs .head .btn{margin-left:auto;padding:2px 9px;font-size:12px}
+.job{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.job:last-child{border-bottom:0}
+.job .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .msg{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis}
+.job .w{color:var(--warn);font-size:12px}
+.job .tag{font-size:12px;border-radius:6px;padding:1px 8px;white-space:nowrap;color:#fff}
+.ico{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.ico.placed{background:var(--okbg);color:var(--ok)}.ico.duplicate{background:var(--accentbg);color:var(--accent)}
+.ico.rejected,.ico.error{background:var(--warnbg);color:var(--warn)}
+.ico.run{border:2px solid var(--line);border-top-color:var(--accent);animation:spin .8s linear infinite}
+.ico.queued{border:2px dashed var(--line)}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.tabs{display:flex;gap:8px;margin-top:26px;border-bottom:1px solid var(--line)}
+.tab{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px 9px;text-align:left;margin-bottom:-1px}
+.tab b{display:block;font-size:15px}.tab small{color:var(--muted);font-size:12px}
+.tab .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.tab.active{border-bottom-color:var(--c)}
+.tab .gapmark{color:var(--warn)}
+.bar{display:flex;align-items:center;gap:8px;margin:12px 0 4px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.bar .right{margin-left:auto;display:flex;gap:8px}
+.building{color:var(--amber)}
+.err{color:var(--warn)}
+iframe{width:100%;border:0;display:block;min-height:400px;background:transparent}
+.empty{margin-top:12px;padding:40px 20px;text-align:center;color:var(--muted);border:1px solid var(--line);border-radius:12px;background:var(--card)}
+
+.modal{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);backdrop-filter:blur(3px);padding:20px}
+.modal[hidden],.mini[hidden]{display:none}
+.dialog{width:min(620px,100%);max-height:calc(100vh - 40px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:20px 22px}
+.mhead{display:flex;align-items:center;gap:10px}.mhead b{font-size:18px}.mhead .t{color:var(--muted);font-size:13px;margin-left:auto;font-variant-numeric:tabular-nums}
+.sec{margin-top:18px}.sec h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);display:flex;gap:8px}
+.sec h3 span{margin-left:auto;text-transform:none;letter-spacing:0;font-variant-numeric:tabular-nums}
+.prog{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .4s}
+.prog.small{height:5px}
+.cur{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.cur .fn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.steps{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.steps span{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.steps span.done{color:var(--ok);border-color:transparent;background:var(--okbg)}
+.steps span.now{color:var(--accent);border-color:var(--accent);font-weight:600}
+.steps span.now::before{content:'';display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;border:2px solid var(--accent);border-top-color:transparent;animation:spin .8s linear infinite;vertical-align:-1px}
+.eta{margin-top:8px;color:var(--muted);font-size:13px}
+.brow{display:grid;grid-template-columns:92px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.brow .st{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .n{text-align:right;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.recent{font-size:13px}.recent div{display:flex;gap:8px;padding:3px 0;color:var(--muted);overflow:hidden;white-space:nowrap}.recent div b{color:var(--fg);font-weight:500;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.recent div span{overflow:hidden;text-overflow:ellipsis}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.chips span{padding:4px 11px;border-radius:99px;font-size:13px;background:var(--bg);border:1px solid var(--line)}
+.chips .ok{color:var(--ok)}.chips .bad{color:var(--warn)}
+.mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.mini{position:fixed;right:18px;bottom:18px;z-index:15;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:8px 14px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:13px;display:flex;gap:8px;align-items:center}
+.mini .ico{margin:0}
+</style>
+</head>
+<body>
+<div class="overlay"><div>Pusťte faktury sem</div></div>
+<div class="modal" id="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="mhead"><b id="mTitle"></b><span class="t" id="mTime"></span></div>
+  <div id="mBody"></div>
+  <div class="mfoot"><button class="btn" id="mHide">Skrýt</button><button class="btn primary" id="mClose" hidden>Zavřít</button></div>
+</div></div>
+<button class="mini" id="mini" hidden></button>
+<main>
+  <header>
+    <h1><span style="background:var(--plyn)"></span><span style="background:var(--elektrina)"></span><span style="background:var(--voda)"></span> Energie</h1>
+    <span id="docling" class="pill down">docling</span>
+    <div class="lib">Knihovna <code id="lib" title=""></code>
+      <button class="btn" id="pick">Změnit</button>
+    </div>
+  </header>
+
+  <section class="setup" id="setup" hidden>
+    <b>Kam ukládat faktury?</b>
+    <p>Aplikace si faktury třídí do vlastní složky po komoditách a letech (<code>plyn/2024/…</code>). Jinde na disku nic neprochází.</p>
+    <div class="row"><button class="btn primary" id="useSuggested">Použít <span id="suggested"></span></button>
+      <button class="btn" id="pick2">Vybrat jinou složku…</button></div>
+    <p class="hint">Faktury, které už máte jinde (třeba na Dropboxu), pak stačí přetáhnout do okna i s celou složkou.</p>
+  </section>
+
+  <section class="drop" id="drop">
+    <b>Přetáhněte sem faktury v PDF nebo celou složku</b>
+    <p>Aplikace sama pozná, za co faktura je, vytáhne z ní spotřebu, zařadí ji do knihovny podle roku a přepočítá report.</p>
+    <div class="kinds"><span><i style="background:var(--plyn)"></i>plyn</span><span><i style="background:var(--elektrina)"></i>elektřina</span><span><i style="background:var(--voda)"></i>voda</span></div>
+    <button class="btn primary" id="choose">Vybrat soubory…</button>
+    <input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+  </section>
+
+  <section class="jobs" id="jobs" hidden>
+    <div class="head"><span id="jobsTitle">Import</span><button class="btn" id="clear">Vyčistit</button></div>
+    <div id="jobList"></div>
+  </section>
+
+  <nav class="tabs" id="tabs"></nav>
+  <div class="bar" id="bar"></div>
+  <div id="view"></div>
+</main>
+<script>
+const TOKEN = '__TOKEN__';
+const ORDER = ['plyn', 'elektrina', 'voda'];
+let state = null, active = localStorage.getItem('tab') || 'plyn', shown = {};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const num = (v, d = 0) => v == null ? '–' : v.toLocaleString('cs-CZ', {minimumFractionDigits: d, maximumFractionDigits: d});
+const cz = iso => { if (!iso) return '–'; const [y, m, d] = iso.split('-'); return `${+d}. ${+m}. ${y}`; };
+
+async function post(url, body) {
+  const form = body instanceof FormData;
+  const r = await fetch(url, {method: 'POST', body: form ? body : JSON.stringify(body || {}),
+    headers: form ? {'X-Energie': TOKEN} : {'X-Energie': TOKEN, 'Content-Type': 'application/json'}});
+  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  return r.json();
+}
+
+async function upload(files) {
+  if (!state?.library) { alert('Nejdřív vyberte, kam se mají faktury ukládat.'); return; }
+  const pdfs = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!pdfs.length) return;
+  const fd = new FormData();
+  pdfs.forEach(f => fd.append('files', f, f.name));
+  await post('/api/import', fd);
+  refresh();
+}
+
+// Drag & drop anywhere in the window; without preventDefault the web view would open the PDF instead.
+let depth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); if (e.dataTransfer?.types?.includes('Files')) { depth++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', e => { e.preventDefault(); if (--depth <= 0) { depth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); depth = 0; document.body.classList.remove('dragging');
+  // Entries must be taken synchronously, before the first await, or the browser drops them.
+  const entries = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return upload(e.dataTransfer.files);
+  filesFromEntries(entries).then(upload);
+});
+
+// Dropped folders are walked recursively; only PDFs are uploaded.
+async function filesFromEntries(entries) {
+  const out = [];
+  const walk = async entry => {
+    if (entry.isFile) { if (/\.pdf$/i.test(entry.name)) out.push(await new Promise((ok, ko) => entry.file(ok, ko))); return; }
+    const reader = entry.createReader();
+    for (let batch; (batch = await new Promise((ok, ko) => reader.readEntries(ok, ko))).length;) for (const e of batch) await walk(e);
+  };
+  for (const e of entries) await walk(e);
+  return out;
+}
+$('choose').onclick = () => $('file').click();
+$('file').onchange = e => { upload(e.target.files); e.target.value = ''; };
+$('clear').onclick = () => post('/api/clear').then(refresh);
+async function setLibrary(path, create) {
+  try { await post('/api/library', {path, create}); refresh(); } catch (err) { alert(err.message); }
+}
+$('pick').onclick = $('pick2').onclick = async () => {
+  const path = window.pywebview?.api ? await window.pywebview.api.pick_folder()
+    : prompt('Složka knihovny (obsahuje plyn/, el/, voda/):', state?.library || state?.suggested_library || '');
+  if (path) setLibrary(path, false);
+};
+$('useSuggested').onclick = () => setLibrary(state.suggested_library, true);
+
+const ICON = {placed: '✓', duplicate: '=', rejected: '!', error: '!'};
+function renderJobs() {
+  const jobs = state.jobs;
+  $('jobs').hidden = !jobs.length;
+  const running = jobs.filter(j => j.step).length;
+  $('jobsTitle').textContent = running ? `Import · zbývá ${running}` : `Import · hotovo ${jobs.length}`;
+  $('jobList').innerHTML = jobs.map(j => {
+    const lab = j.commodity && state.labels[j.commodity];
+    const ico = j.step ? `<span class="ico ${j.status === 'queued' ? 'queued' : 'run'}"></span>` : `<span class="ico ${j.status}">${ICON[j.status] || ''}</span>`;
+    const msg = j.step ? j.step + '…' : ({placed: 'zařazeno ', duplicate: 'duplicita, ', rejected: '', error: 'chyba: '}[j.status] || '') + esc(j.message || '');
+    const warns = (j.warnings || []).map(w => `<div class="w">⚠ ${esc(w)}</div>`).join('');
+    return `<div class="job">${ico}<div><div class="name" title="${esc(j.name)}">${esc(j.name)}</div><div class="msg">${msg}</div>${warns}</div>` +
+      (lab ? `<span class="tag" style="background:var(--${j.commodity})">${esc(lab.name)}</span>` : '<span></span>') + '</div>';
+  }).join('');
+}
+
+function renderTabs() {
+  $('tabs').innerHTML = ORDER.map(c => {
+    const r = state.reports[c], lab = state.labels[c];
+    const meta = r ? `${r.invoices} ${r.invoices === 1 ? 'faktura' : r.invoices < 5 ? 'faktury' : 'faktur'} · ${Math.round(r.coverage * 100)} %` +
+      (r.gaps.length ? ` · <span class="gapmark">${r.gaps.length} ${r.gaps.length === 1 ? 'mezera' : r.gaps.length < 5 ? 'mezery' : 'mezer'}</span>` : '') : 'zatím nic';
+    return `<button class="tab ${c === active ? 'active' : ''}" style="--c:var(--${c})" data-c="${c}"><b><span class="dot" style="background:var(--${c})"></span>${esc(lab.name)}</b><small>${meta}</small></button>`;
+  }).join('');
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => { active = t.dataset.c; localStorage.setItem('tab', active); render(); });
+}
+
+function renderView() {
+  const r = state.reports[active], b = state.builds[active], lab = state.labels[active];
+  const status = b.status === 'building' ? `<span class="building">Přepočítávám${b.n ? ` ${b.i || 0}/${b.n}` : ''}…</span>`
+    : b.error ? `<span class="err">Report se nepodařilo sestavit: ${esc(b.error)}</span>`
+    : r ? `${r.place?.address ? esc(r.place.address) + (r.places > 1 ? ` <span class="err">+ ${r.places - 1} další místo</span>` : '') + ' · ' : ''}${cz(r.start)} – ${cz(r.end)}${r.last_full_year ? ` · ${r.last_full_year}: ${num(r.last_full_year_total, r.unit === 'm³' ? 0 : 1)} ${r.unit}` : ''}` : '';
+  $('bar').innerHTML = `<span>${status}</span><span class="right"><button class="btn" data-a="reveal">Faktury ve Finderu</button>` +
+    `<button class="btn" data-a="rebuild">Přepočítat</button></span>`;
+  $('bar').querySelector('[data-a=reveal]').onclick = () => post('/api/reveal/' + active);
+  $('bar').querySelector('[data-a=rebuild]').onclick = () => post('/api/rebuild').then(refresh);
+
+  if (!r && (b.status === 'building' || state.pending_builds.includes(active))) {
+    $('view').innerHTML = '<div class="empty">Sestavuji report…</div>';
+    return;
+  }
+  if (!r) {
+    shown[active] = null;
+    $('view').innerHTML = `<div class="empty">V knihovně zatím nejsou faktury ${lab.name === 'Voda' ? 'za vodu' : lab.name === 'Plyn' ? 'za plyn' : 'za elektřinu'}.<br>Přetáhněte je sem, zařadí se do složky <code>${esc(lab.folder)}/</code>.</div>`;
+    return;
+  }
+  const key = active + r.built;
+  const frame = $('view').querySelector('iframe');
+  if (frame && frame.dataset.key === key) return;
+  $('view').innerHTML = `<iframe data-key="${esc(key)}" src="/report/${active}?v=${encodeURIComponent(r.built)}" title="${esc(lab.title)}"></iframe>`;
+  const f = $('view').querySelector('iframe');
+  f.onload = () => {
+    const doc = f.contentDocument;
+    doc.body.style.background = 'transparent';
+    doc.querySelector('main').style.padding = '8px 0 20px';
+    const fit = () => { f.style.height = doc.documentElement.scrollHeight + 'px'; };
+    fit(); new ResizeObserver(fit).observe(doc.body);
+  };
+}
+
+function render() {
+  if (!state) return;
+  const lib = $('lib');
+  lib.textContent = state.library || 'nevybrána'; lib.title = state.library || '';
+  lib.style.color = state.library_exists ? '' : 'var(--warn)';
+  $('setup').hidden = !!state.library;
+  for (const id of ['drop', 'tabs', 'bar', 'view']) $(id).hidden = !state.library;
+  $('suggested').textContent = state.suggested_library.replace(/^\/Users\/[^/]+/, '~');
+  const d = $('docling');
+  d.className = 'pill ' + state.docling;
+  d.textContent = {ok: 'docling běží', starting: 'spouštím docling…', down: 'docling stojí', unknown: 'docling'}[state.docling];
+  d.title = state.docling === 'down' ? 'Spustí se sám při prvním importu nového PDF' : '';
+  renderJobs(); renderTabs(); renderView(); renderModal();
+}
+
+
+// ---- progress modal
+const JOB_STEPS = [['converting', 'Převod PDF'], ['detecting', 'Rozpoznání'], ['reading', 'Čtení faktury'], ['placed', 'Zařazení']];
+const BUILD_STEP = {cache: 'z cache', place: 'čtu adresu odběrného místa', converting: 'převádím PDF', reading: 'čtu fakturu modelem', render: 'kreslím report', docling: 'spouštím docling'};
+const DONE_TEXT = {placed: 'zařazeno', duplicate: 'duplicita', rejected: 'odmítnuto', error: 'chyba'};
+let hiddenBatch = localStorage.getItem('hiddenBatch'), closedBatch = localStorage.getItem('closedBatch');
+const dur = s => s == null ? '' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`;
+$('mHide').onclick = () => { hiddenBatch = state.batch.id; localStorage.setItem('hiddenBatch', hiddenBatch); renderModal(); };
+$('mClose').onclick = $('modal').onclick = e => {
+  if (e.target !== $('mClose') && e.target !== $('modal')) return;
+  if (!state.batch.finished) return $('mHide').onclick();
+  closedBatch = state.batch.id; localStorage.setItem('closedBatch', closedBatch); renderModal();
+};
+$('mini').onclick = () => { hiddenBatch = null; localStorage.removeItem('hiddenBatch'); renderModal(); };
+
+function renderModal() {
+  const b = state.batch, now = state.now;
+  if (!b || closedBatch === b.id) { $('modal').hidden = $('mini').hidden = true; return; }
+  const jobs = state.jobs.filter(j => b.jobs.includes(j.id)).reverse();
+  const finished = jobs.filter(j => !j.step), cur = jobs.find(j => j.step && j.status !== 'queued');
+  const building = ORDER.filter(c => state.builds[c].status === 'building');
+  const done = !!b.finished;
+  const count = st => finished.filter(j => j.status === st).length;
+
+  // mini pill when hidden
+  if (hiddenBatch === b.id) {
+    $('modal').hidden = true; $('mini').hidden = false;
+    $('mini').innerHTML = done ? `<span class="ico placed">✓</span> Hotovo · ${count('placed')} zařazeno · Zobrazit`
+      : `<span class="ico run"></span> ${jobs.length ? `Import ${finished.length}/${jobs.length}` : 'Přepočítávám reporty'} · Zobrazit`;
+    return;
+  }
+  $('mini').hidden = true; $('modal').hidden = false;
+  $('mTitle').textContent = done ? 'Hotovo' : jobs.length ? 'Zpracovávám faktury' : 'Přepočítávám reporty';
+  $('mTime').textContent = done ? `trvalo ${dur(b.finished - b.started)}` : dur(now - b.started);
+  $('mHide').hidden = done; $('mClose').hidden = !done;
+
+  let html = '';
+  if (jobs.length) {
+    const measured = finished.filter(j => j.began && j.finished && j.status !== 'rejected' && j.finished - j.began > 0.5);
+    const avg = measured.length ? measured.reduce((a, j) => a + j.finished - j.began, 0) / measured.length : null;
+    const left = jobs.filter(j => j.step).length;
+    const eta = avg && left ? Math.max(0, avg * left - (cur ? now - (cur.began || now) : 0)) : null;
+    html += `<div class="sec"><h3>Import<span>${finished.length} / ${jobs.length}</span></h3>` +
+      `<div class="prog"><i style="width:${finished.length / jobs.length * 100}%"></i></div>`;
+    if (cur) {
+      const idx = JOB_STEPS.findIndex(([k]) => k === cur.status);
+      html += `<div class="cur"><div class="fn" title="${esc(cur.name)}">${esc(cur.name)}</div><div class="steps">` +
+        JOB_STEPS.map(([k, label], i) => `<span class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${label}${i === idx ? ' · ' + dur(now - cur.step_started) : ''}</span>`).join('') +
+        `</div></div>`;
+    }
+    if (!done) html += `<div class="eta">${eta != null ? `Zbývá asi ${dur(eta)}` : left ? 'Odhad času po první faktuře…' : ''}` +
+      `${left > 1 ? ` · ve frontě ${left - (cur ? 1 : 0)}` : ''}</div>`;
+    html += '</div>';
+  }
+  const shown = ORDER.filter(c => building.includes(c) || state.pending_builds.includes(c));
+  if (shown.length) {
+    html += `<div class="sec"><h3>Reporty</h3>` + shown.map(c => {
+      const bd = state.builds[c];
+      const st = bd.status === 'building' ? `${esc(BUILD_STEP[bd.step] || 'připravuji')}${bd.file ? ' · ' + esc(bd.file) : ''}` : 'čeká na import';
+      const frac = bd.status === 'building' && bd.n ? (bd.i || 0) / bd.n : 0;
+      return `<div class="brow"><b><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--${c})"></span>${esc(state.labels[c].name)}</b>` +
+        `<div><div class="prog small"><i style="width:${frac * 100}%"></i></div><div class="st">${st}</div></div>` +
+        `<div class="n">${bd.status === 'building' && bd.n ? `${bd.i || 0}/${bd.n}` : ''}</div></div>`;
+    }).join('') + '</div>';
+  }
+  if (done && jobs.length) {
+    html += '<div class="chips">' + [['placed', 'ok'], ['duplicate', ''], ['rejected', 'bad'], ['error', 'bad']]
+      .filter(([st]) => count(st)).map(([st, cls]) => `<span class="${cls}">${count(st)} × ${DONE_TEXT[st]}</span>`).join('') + '</div>';
+  }
+  const recent = done ? finished.filter(j => j.status === 'rejected' || j.status === 'error').concat(finished.filter(j => j.status === 'placed')).slice(0, 8)
+    : [...finished].sort((a, z) => z.finished - a.finished).slice(0, 4);
+  if (recent.length) {
+    html += `<div class="sec"><h3>${done ? 'Výsledek' : 'Naposledy hotové'}</h3><div class="recent">` + recent.map(j =>
+      `<div><span class="ico ${j.status}">${ICON[j.status] || ''}</span><b title="${esc(j.name)}">${esc(j.name)}</b><span title="${esc(j.message || '')}">${DONE_TEXT[j.status]}${j.message ? ': ' + esc(j.message) : ''}</span></div>`).join('') + '</div></div>';
+  }
+  if (done && !jobs.length && !shown.length) html += '<div class="eta">Reporty jsou přepočítané.</div>';
+  $('mBody').innerHTML = html;
+}
+
+let timer;
+async function refresh() {
+  clearTimeout(timer);
+  try { state = await (await fetch('/api/state')).json(); render(); } catch (e) { /* server restarting */ }
+  const busy = state && (state.busy || state.pending_builds.length || Object.values(state.builds).some(b => b.status === 'building'));
+  timer = setTimeout(refresh, busy ? 1000 : 4000);
+}
+refresh();
+</script>
+</body>
+</html>

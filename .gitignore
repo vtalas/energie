@@ -1,0 +1,8 @@
+.venv/
+cache/
+out*/
+*.pdf
+*.PDF
+__pycache__/
+.DS_Store
+.venv-docling/

@@ -1,0 +1,5 @@
+mlx-lm==0.32.2
+fastapi==0.165.1
+uvicorn==0.55.0
+python-multipart==0.0.34
+pywebview==6.2.1
