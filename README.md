@@ -9,33 +9,53 @@ Desktopová aplikace na spotřebu plynu, elektřiny a vody z faktur. Přetáhnet
 
 Všechno běží lokálně na Macu, žádná faktura ani číslo z ní neodchází ven.
 
-## Spuštění
-
-```bash
-~/Applications/Energie.app                 # po scripts/make_app.sh, nebo:
-.venv/bin/python -m energie.app            # nativní okno
-.venv/bin/python -m energie.app --browser  # totéž v prohlížeči na http://127.0.0.1:8765
-```
-
-Při prvním importu nového PDF aplikace sama spustí docling-serve, pokud neběží (`scripts/start_docling.sh`).
-
 ## Instalace
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-scripts/make_app.sh                        # vytvoří ~/Applications/Energie.app
-```
-
-Potřebuje Mac s Apple Silicon (MLX). PDF převádí [docling-serve](https://github.com/docling-project/docling-serve), který běží lokálně na `http://127.0.0.1:5002` ve vlastním virtuálním prostředí:
+Otevřete Terminál a vložte:
 
 ```bash
-python3 -m venv .venv-docling
-.venv-docling/bin/pip install docling-serve
-scripts/start_docling.sh                   # aplikace ho jinak spustí sama, když je potřeba
+curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zsh
 ```
 
-Model pro čtení faktur (`mlx-community/Qwen3-4B-Instruct-2507-4bit`, asi 2,3 GB) se stáhne z Hugging Face při prvním použití.
+Instalátor zkontroluje požadavky a stáhne si vše potřebné, včetně Pythonu (přes [uv](https://docs.astral.sh/uv/)), takže nic nemusí být nainstalované předem. Pak vytvoří aplikaci `~/Applications/Energie.app` a otevře ji. Poprvé to trvá 5 až 10 minut, protože se stahuje asi 5 GB: knihovny pro převod PDF a jazykový model.
+
+Instaluje se do `~/Library/Application Support/Energie/app`. Nic se neinstaluje systémově a není potřeba heslo správce.
+
+### Požadavky
+
+- Mac s Apple Silicon (M1 a novější). Jazykový model běží přes MLX, které na Intelu nefunguje.
+- macOS 14 Sonoma nebo novější.
+- Paměť: aspoň 8 GB, doporučeno 16 GB. Model zabere asi 3 GB, převod PDF dalších 1 až 2 GB.
+- Místo na disku: instalace zabere asi 5 GB (Python a knihovny 2,5 GB, jazykový model 2,3 GB, modely pro převod PDF se stáhnou při prvním importu). Instalátor chce 10 GB volných kvůli rezervě.
+- Internet jen pro instalaci a první spuštění. Pak všechno běží offline a faktury Mac neopouštějí.
+
+### Aktualizace a odinstalace
+
+- **Aktualizace:** spusťte instalační příkaz znovu. Stáhne nový kód a doinstaluje, co chybí. Nastavení, cache i knihovna faktur zůstanou.
+- **Odinstalace:** `~/Library/Application\ Support/Energie/app/scripts/uninstall.sh`. Odstraní aplikaci a její Python prostředí, s `--all` i nastavení, cache a reporty. Knihovna s fakturami zůstane vždy.
+
+### Proč ne instalátor na dvojklik
+
+Stažená aplikace bez podpisu Apple Developer ID (99 USD ročně) a notarizace macOS nespustí, uživatel by ji musel ručně povolit v Nastavení → Soukromí a zabezpečení. Jeden příkaz v Terminálu je proto zatím jednodušší než dvojklik. Aplikace, kterou instalátor vytvoří na vašem Macu, se spouští normálně.
+
+## Spuštění
+
+- `Energie.app` ze Spotlightu nebo ze složky `~/Applications`.
+- Bez aplikace: `.venv/bin/python -m energie.app`, případně s `--browser` v prohlížeči na `http://127.0.0.1:8765`.
+- PDF převádí lokálně [docling-serve](https://github.com/docling-project/docling-serve) na `http://127.0.0.1:5002`. Aplikace si ho spustí sama, když je potřeba (`scripts/start_docling.sh`).
+
+## Vývoj
+
+```bash
+git clone https://github.com/vtalas/energie && cd energie
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv-docling && .venv-docling/bin/pip install -r requirements-docling.txt
+.venv/bin/python -m energie.app --browser
+scripts/make_app.sh                        # ~/Applications/Energie.app z tohoto checkoutu
+ENERGIE_SOURCE=$PWD zsh install.sh         # vyzkoušet instalátor na lokálním commitu
+```
+
+Jazykový model (`mlx-community/Qwen3-4B-Instruct-2507-4bit`, asi 2,3 GB) se stáhne z Hugging Face při prvním použití.
 
 ## Knihovna
 
@@ -102,4 +122,4 @@ Celé jádro je v Pythonu (docling, MLX, analýza). Electron by k němu přidal 
 - Roční součty rozkládají každé období rovnoměrně do dnů. Dlouhé zúčtovací období přes Nový rok tak rozdělí topnou sezónu jen přibližně.
 - Malý model občas zamění typ odečtu (odhad vs. odečet distributorem). Čísla hlídá aritmetická kontrola, typ odečtu ne.
 - Některá PDF (ČEZ) mají číslo faktury jen v zakódovaném fontu. Faktury se proto párují podle období a spotřeby, ne podle čísla.
-- `Energie.app` spouští Python z tohoto adresáře, takže se s ním nesmí hýbat (jinak znovu `scripts/make_app.sh`).
+- `Energie.app` spouští Python ze složky, ze které vznikla. Po přesunutí checkoutu je potřeba znovu `scripts/make_app.sh`.

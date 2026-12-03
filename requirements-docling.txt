@@ -1,0 +1,1 @@
+docling-serve==1.41.0
