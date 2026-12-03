@@ -11,15 +11,32 @@ Všechno běží lokálně na Macu, žádná faktura ani číslo z ní neodcház
 
 ## Instalace
 
-Otevřete Terminál a vložte:
+**Instalátor na dvojklik:**
+
+1. Stáhněte [Energie-instalator.zip](https://github.com/vtalas/energie/releases/latest/download/Energie-instalator.zip) a rozbalte ho, pokud ho Safari nerozbalil sám.
+2. Dvakrát klikněte na **Instalovat Energie.command**. Otevře se Terminál, popíše, co bude dělat, a počká na Enter.
+3. Poprvé macOS soubor zablokuje hláškou, že nemůže ověřit vývojáře. Instalátor není podepsaný certifikátem Apple Developer ID, který stojí 99 USD ročně. Otevřete **Nastavení systému → Soukromí a zabezpečení**, sjeďte dolů k hlášce o „Instalovat Energie.command“ a klikněte na **Otevřít přesto**. Potom na soubor klikněte znovu.
+
+**Nebo jedním příkazem v Terminálu**, bez kroku s Nastavením:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zsh
 ```
 
-Instalátor zkontroluje požadavky a stáhne si vše potřebné, včetně Pythonu (přes [uv](https://docs.astral.sh/uv/)), takže nic nemusí být nainstalované předem. Pak vytvoří aplikaci `~/Applications/Energie.app` a otevře ji. Poprvé to trvá 5 až 10 minut, protože se stahuje asi 5 GB: knihovny pro převod PDF a jazykový model.
+Obě cesty spouštějí stejný skript [`install.sh`](install.sh). Poprvé trvá 5 až 10 minut, na konci se otevře aplikace Energie.
 
-Instaluje se do `~/Library/Application Support/Energie/app`. Nic se neinstaluje systémově a není potřeba heslo správce.
+### Co instalátor dělá na pozadí
+
+Nic se neinstaluje systémově, heslo správce není potřeba a všechno jde do `~/Library/Application Support/Energie/app`.
+
+1. **Kontrola Macu:** Apple Silicon, macOS 14 nebo novější, aspoň 8 GB paměti a 10 GB volného místa. Když něco chybí, skončí s vysvětlením a nic nestáhne.
+2. **Python:** stáhne [uv](https://docs.astral.sh/uv/) od Astral (jeden soubor, do `…/Energie/bin`). Přes uv pak stáhne Python 3.12. Python, který už na Macu je, nepoužívá ani nemění.
+3. **Aplikace:** stáhne zdrojový kód z tohoto repozitáře (větev `main`, archiv z GitHubu).
+4. **Knihovny:** vytvoří dvě oddělená Python prostředí a nainstaluje do nich balíčky z PyPI podle `requirements.txt` (aplikace: MLX, FastAPI, pywebview) a `requirements-docling.txt` (docling-serve pro převod PDF). Dohromady asi 2,5 GB.
+5. **Jazykový model:** stáhne z Hugging Face `mlx-community/Qwen3-4B-Instruct-2507-4bit` (asi 2,3 GB) do běžné cache `~/.cache/huggingface`. Modely pro převod PDF si docling stáhne sám při prvním importu.
+6. **Aplikace v Docku:** vytvoří `~/Applications/Energie.app`, malý spouštěč nainstalovaného Pythonu s ikonou, a otevře ji.
+
+Po instalaci už aplikace internet nepotřebuje. Faktury, převedený text ani výsledky Mac neopouštějí: docling-serve i model běží lokálně a server aplikace poslouchá jen na `127.0.0.1`.
 
 ### Požadavky
 
@@ -31,12 +48,8 @@ Instaluje se do `~/Library/Application Support/Energie/app`. Nic se neinstaluje 
 
 ### Aktualizace a odinstalace
 
-- **Aktualizace:** spusťte instalační příkaz znovu. Stáhne nový kód a doinstaluje, co chybí. Nastavení, cache i knihovna faktur zůstanou.
+- **Aktualizace:** spusťte instalátor znovu (dvojklik nebo příkaz). Stáhne nový kód a doinstaluje, co chybí. Nastavení, cache i knihovna faktur zůstanou.
 - **Odinstalace:** `~/Library/Application\ Support/Energie/app/scripts/uninstall.sh`. Odstraní aplikaci a její Python prostředí, s `--all` i nastavení, cache a reporty. Knihovna s fakturami zůstane vždy.
-
-### Proč ne instalátor na dvojklik
-
-Stažená aplikace bez podpisu Apple Developer ID (99 USD ročně) a notarizace macOS nespustí, uživatel by ji musel ručně povolit v Nastavení → Soukromí a zabezpečení. Jeden příkaz v Terminálu je proto zatím jednodušší než dvojklik. Aplikace, kterou instalátor vytvoří na vašem Macu, se spouští normálně.
 
 ## Spuštění
 
