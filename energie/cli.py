@@ -1,10 +1,12 @@
-"""python -m energie <PDF files or folders> — gas, electricity and water consumption from invoices."""
+"""python -m energie <invoice files or folders> — gas, electricity and water consumption from invoices (PDF or photos)."""
 import argparse
 import os
 import sys
 from collections import defaultdict
 from pathlib import Path
 
+from .claude import MODELS as CLAUDE_MODELS
+from .documents import is_document
 from .pipeline import COMMODITIES, DEFAULT_DOCLING, DEFAULT_MODEL, FOLDERS, Engine, sha_of
 
 
@@ -12,11 +14,11 @@ def collect(paths):
     files = []
     for p in map(Path, paths):
         if p.is_dir():
-            files += sorted(f for f in p.rglob('*') if f.suffix.lower() == '.pdf')
-        elif p.suffix.lower() == '.pdf':
+            files += sorted(f for f in p.rglob('*') if is_document(f))
+        elif is_document(p):
             files.append(p)
         else:
-            print(f'skipping {p}: not a PDF or folder', file=sys.stderr)
+            print(f'skipping {p}: not a PDF, image or folder', file=sys.stderr)
     return files
 
 
@@ -33,7 +35,7 @@ def readings_for(commodity, paths, explicit, single):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='energie', description=__doc__)
-    ap.add_argument('paths', nargs='+', help='PDF invoices or folders with them (a library root works too)')
+    ap.add_argument('paths', nargs='+', help='invoices (PDF, JPEG, PNG, HEIC…) or folders with them (a library root works too)')
     ap.add_argument('--out', default='out', help='output folder; with several commodities one subfolder each')
     ap.add_argument('--cache', default='cache', help='cache folder for Markdown and extracted JSON')
     ap.add_argument('--docling', default=DEFAULT_DOCLING, help='docling-serve URL, local or hosted')
@@ -42,13 +44,17 @@ def main(argv=None):
     ap.add_argument('--model', default=DEFAULT_MODEL, help='model: MLX model id, or the model name of --llm-url')
     ap.add_argument('--llm-url', default=os.environ.get('ENERGIE_LLM_URL'), help='OpenAI-compatible API base URL instead of local MLX (env ENERGIE_LLM_URL)')
     ap.add_argument('--llm-key', default=os.environ.get('ENERGIE_LLM_KEY'), help='API key for --llm-url (env ENERGIE_LLM_KEY)')
+    ap.add_argument('--claude', nargs='?', const='claude-opus-5-5', choices=list(CLAUDE_MODELS), metavar='MODEL',
+                    help='Claude reads the files instead of docling and the local model (default model claude-opus-5-5); '
+                         'key from ANTHROPIC_API_KEY or `ant auth login`')
     ap.add_argument('--komodita', choices=COMMODITIES, help='skip detection, treat every PDF as this commodity')
     ap.add_argument('--readings', help='CSV with manual meter readings (datum;plynomer|elektromer|vodomer;stav_m3|stav_kwh)')
     ap.add_argument('--refresh', action='store_true', help='ignore the extraction cache')
     args = ap.parse_args(argv)
 
     engine = Engine(args.cache, args.docling, args.model, log=lambda m: print(m, file=sys.stderr),
-                    docling_key=args.docling_key, docling_auth=args.docling_auth, llm_url=args.llm_url, llm_key=args.llm_key)
+                    docling_key=args.docling_key, docling_auth=args.docling_auth, llm_url=args.llm_url, llm_key=args.llm_key,
+                    claude_model=args.claude)
     groups, unknown = defaultdict(list), []
     files = collect(args.paths)
     for i, f in enumerate(files, 1):

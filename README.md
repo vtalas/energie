@@ -1,13 +1,18 @@
 # Energie
 
-Desktopová aplikace na spotřebu plynu, elektřiny a vody z faktur. Přetáhnete do ní PDF faktury a ona:
+Desktopová aplikace na spotřebu plynu, elektřiny a vody z faktur. Přetáhnete do ní faktury v PDF nebo jako fotky (JPEG, PNG, HEIC z iPhonu) a ona:
 
 1. pozná, jestli jde o plyn, elektřinu nebo vodu (a smlouvy či zálohové listy odmítne),
 2. vytáhne z faktury období, stavy měřidla, spotřebu a cenu,
-3. zařadí PDF do knihovny `<komodita>/<rok>/` a pozná duplicity,
+3. zařadí soubor do knihovny `<komodita>/<rok>/` a pozná duplicity,
 4. přepočítá report: spotřeba po obdobích a letech, cena za jednotku, chybějící období a odhad spotřeby v nich.
 
-Všechno běží lokálně na Macu, žádná faktura ani číslo z ní neodchází ven.
+Faktury může číst jedno ze dvou:
+
+- **Tento Mac** (výchozí): docling a malý jazykový model běží lokálně, žádná faktura ani číslo z ní neodchází ven. Chce Apple Silicon a asi 5 GB na disku.
+- **Claude** (Anthropic): faktura se pošle do Claude API, které čte PDF i fotky přímo. Instalace má kolem 130 MB a běží na jakémkoli Macu s macOS 14, potřebuje ale API klíč a za čtení se platí (celý archiv desítek faktur vychází na jednotky dolarů nebo méně).
+
+Přepíná se v **Nastavení**. Rozdíly a proč to tak je: [K čemu je docling](#k-čemu-je-docling) a [Technologie a proč takové nároky](#technologie-a-proč-takové-nároky).
 
 ## Instalace
 
@@ -32,11 +37,11 @@ Nic se neinstaluje systémově, heslo správce není potřeba a všechno jde do 
 1. **Kontrola Macu:** Apple Silicon, macOS 14 nebo novější, aspoň 8 GB paměti a 10 GB volného místa. Když něco chybí, skončí s vysvětlením a nic nestáhne.
 2. **Python:** stáhne [uv](https://docs.astral.sh/uv/) od Astral (jeden soubor, do `…/Energie/bin`). Přes uv pak stáhne Python 3.12. Python, který už na Macu je, nepoužívá ani nemění.
 3. **Aplikace:** stáhne zdrojový kód z tohoto repozitáře (větev `main`, archiv z GitHubu).
-4. **Knihovny:** vytvoří dvě oddělená Python prostředí a nainstaluje do nich balíčky z PyPI: `requirements.txt` (aplikace: FastAPI, pywebview), `requirements-local.txt` (MLX pro lokální model) a `requirements-docling.txt` (docling-serve pro převod PDF). Dohromady asi 2,5 GB. S `--remote` jen první z nich.
-5. **Jazykový model** (ne s `--remote`): stáhne z Hugging Face `mlx-community/Qwen3-4B-Instruct-2507-4bit` (asi 2,3 GB) do běžné cache `~/.cache/huggingface`. Modely pro převod PDF si docling stáhne sám při prvním importu.
+4. **Knihovny:** vytvoří dvě oddělená Python prostředí a nainstaluje do nich balíčky z PyPI: `requirements.txt` (aplikace: FastAPI, pywebview, klient Claude API), `requirements-local.txt` (MLX pro lokální model) a `requirements-docling.txt` (docling-serve pro převod PDF). Dohromady asi 2,5 GB. S `--claude` jen první z nich.
+5. **Jazykový model** (ne s `--claude`): stáhne z Hugging Face `mlx-community/Qwen3-4B-Instruct-2507-4bit` (asi 2,3 GB) do běžné cache `~/.cache/huggingface`. Modely pro převod PDF si docling stáhne sám při prvním importu.
 6. **Aplikace v Docku:** vytvoří `~/Applications/Energie.app`, malý spouštěč nainstalovaného Pythonu s ikonou, a otevře ji.
 
-Po instalaci už aplikace internet nepotřebuje. Faktury, převedený text ani výsledky Mac neopouštějí: docling-serve i model běží lokálně a server aplikace poslouchá jen na `127.0.0.1`.
+V lokálním režimu po instalaci aplikace internet nepotřebuje. Faktury, převedený text ani výsledky Mac neopouštějí: docling-serve i model běží lokálně a server aplikace poslouchá jen na `127.0.0.1`.
 
 ### Požadavky
 
@@ -48,11 +53,13 @@ Plně lokální varianta (výchozí):
 - Místo na disku: instalace zabere asi 5 GB (Python a knihovny 2,5 GB, jazykový model 2,3 GB; modely pro převod PDF, pár stovek MB, se stáhnou při prvním importu). Instalátor chce 10 GB volných kvůli rezervě.
 - Internet jen pro instalaci a první import. Pak všechno běží offline a faktury Mac neopouštějí.
 
-Proč zrovna tohle, vysvětluje sekce [Technologie a proč takové nároky](#technologie-a-proč-takové-nároky). Na slabším Macu nebo na Macu s Intelem jde použít [vzdálené služby](#vzdálené-služby-místo-lokálních). Pak stačí macOS 14 a 2 GB volného místa:
+Proč zrovna tohle, vysvětluje sekce [Technologie a proč takové nároky](#technologie-a-proč-takové-nároky). Na slabším Macu nebo na Macu s Intelem jde faktury nechat číst [Claude](#claude-místo-lokálního-čtení). Pak stačí macOS 14 a 2 GB volného místa:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zsh -s -- --remote
+curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zsh -s -- --claude
 ```
+
+Taková instalace vynechá docling i lokální model a aplikace se po spuštění rovnou zeptá na API klíč. (`--remote` je starší název téhož.)
 
 ### Aktualizace a odinstalace
 
@@ -63,7 +70,7 @@ curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zs
 
 - `Energie.app` ze Spotlightu nebo ze složky `~/Applications`.
 - Bez aplikace: `.venv/bin/python -m energie.app`, případně s `--browser` v prohlížeči na `http://127.0.0.1:8765`.
-- PDF převádí lokálně [docling-serve](https://github.com/docling-project/docling-serve) na `http://127.0.0.1:5002`. Aplikace si ho spustí sama, když je potřeba (`scripts/start_docling.sh`). V Nastavení jde místo něj zadat vzdálenou službu.
+- V lokálním režimu převádí PDF a fotky [docling-serve](https://github.com/docling-project/docling-serve) na `http://127.0.0.1:5002`. Aplikace si ho spustí sama, když je potřeba (`scripts/start_docling.sh`). V režimu Claude se docling nespouští vůbec.
 
 ## Vývoj
 
@@ -85,16 +92,16 @@ Knihovna je obyčejná složka, kterou jde procházet i ve Finderu. Při prvním
 ```
 energie/
 ├── plyn/2024/…pdf      plyn/odecty.csv
-├── el/2024/…pdf        el/odecty.csv
-└── voda/2024/…pdf      voda/odecty.csv
+├── el/2024/…pdf|jpg    el/odecty.csv
+└── voda/2024/…heic     voda/odecty.csv
 ```
 
 - Rok složky je rok začátku zúčtovacího období.
 - Soubor, který už v knihovně je (stejný obsah), se znovu nezkopíruje.
-- PDF přidaná ručně ve Finderu se načtou po kliknutí na **Přepočítat**.
+- Soubory přidané ručně ve Finderu se načtou po kliknutí na **Přepočítat**.
 - Složku knihovny jde změnit tlačítkem **Změnit** v hlavičce.
 
-Nastavení, cache a reporty jsou v `~/Library/Application Support/Energie/` (`config.json`, `cache/`, `reports/<komodita>/`). V `config.json` jde změnit adresu docling-serve (`docling_url`), skript, který ho spouští (`docling_start`), a model (`model`).
+Nastavení, cache a reporty jsou v `~/Library/Application Support/Energie/` (`config.json`, `cache/`, `reports/<komodita>/`). V `config.json` jde změnit, kdo faktury čte (`reader`: `local` nebo `claude`, `claude_model`), adresu docling-serve (`docling_url`), skript, který ho spouští (`docling_start`), a lokální model (`model`).
 
 ## Ruční odečty
 
@@ -108,11 +115,30 @@ datum;plynomer;stav_m3;poznamka
 
 Pro elektřinu jsou sloupce `datum;elektromer;stav_kwh`, pro vodu `datum;vodomer;stav_m3`.
 
+## K čemu je docling
+
+[Docling](https://github.com/docling-project/docling) je open-source knihovna, kterou založil tým AI for Knowledge v IBM Research Zurich a dnes ji spravuje nadace LF AI & Data (licence MIT). Jejím účelem je převádět dokumenty do podoby, se kterou umí pracovat jazykové modely („Get your documents ready for gen AI“). Typické použití je příprava firemních dokumentů pro vyhledávání a RAG: má hotové napojení na LangChain, LlamaIndex, Haystack a Crew AI.
+
+- **Vstupy:** PDF, Word, PowerPoint, Excel, HTML, obrázky (PNG, JPEG, TIFF), e-maily, LaTeX, ale i zvuk a video (přepis přes Whisper).
+- **Výstupy:** Markdown, HTML, JSON, nebo vlastní formát `DoclingDocument`, který drží strukturu dokumentu beze ztrát.
+- **Uvnitř:** specializované modely. Model rozvržení stránky ([DocLayNet](https://arxiv.org/abs/2408.09869)) najde nadpisy, odstavce, sloupce a tabulky a určí pořadí čtení. TableFormer složí tabulku do řádků a sloupců. U skenů a fotek čte OCR. Volitelně umí celou stránku přečíst malým vizuálně-jazykovým modelem Granite-Docling.
+- **Lokálně:** běží bez internetu, výslovně i pro citlivá data a uzavřené sítě. [docling-serve](https://github.com/docling-project/docling-serve) k tomu přidává HTTP API. Hotový kontejner má kolem 4,4 GB, protože obsahuje PyTorch a váhy modelů.
+
+**V téhle aplikaci** dělá docling z PDF nebo fotky faktury Markdown s tabulkami, ze kterého pak malý lokální model čte čísla. Docling sám fakturám nerozumí, jen je připraví ke čtení. Je to nutné? Změřili jsme to na 40 skutečných fakturách se stejným modelem a zadáním, jen místo doclingu dostal model holý text z PDF (všechny měly textovou vrstvu):
+
+- shodně dopadlo jen 12 ze 40 faktur,
+- u 14 z 15 vodních faktur model nenašel číslo faktury, přestože v textu bylo,
+- u 8 faktur ztratil haléře (2 119,04 → 2 119) a u 3 plynových vzal jinou částku z faktury.
+
+Bez tabulek se 4miliardový model plete, a docling proto v lokálním režimu zůstává. Na fotky a skeny je potřeba tak jako tak, protože tam žádný text není.
+
+**V režimu Claude** docling odpadá. Claude čte PDF i obrázky sám: vidí stránku jako obrázek i s textovou vrstvou, tabulky si přečte bez pomoci a na disku nic dalšího nepotřebuje.
+
 ## Technologie a proč takové nároky
 
-Každá faktura projde pěti kroky. Jen dva z nich potřebují neuronové sítě, a ty určují nároky:
+V lokálním režimu projde každá faktura pěti kroky. Jen dva z nich potřebují neuronové sítě, a ty určují nároky:
 
-1. **PDF → text: [docling](https://github.com/docling-project/docling)** (IBM Research, open source). PDF faktury nejsou jen text: tabulky odečtů, sloupce, někdy sken. Docling pozná rozvržení stránky (model pro layout), přečte strukturu tabulek (TableFormer) a u skenů použije OCR. Výsledkem je Markdown se zachovanými tabulkami. Běží jako samostatný server [docling-serve](https://github.com/docling-project/docling-serve) ve vlastním Python prostředí. Stojí na PyTorchi, a proto má prostředí 2,1 GB a při převodu si vezme 1 až 2 GB paměti.
+1. **PDF nebo fotka → text: [docling](https://github.com/docling-project/docling)**, viz [K čemu je docling](#k-čemu-je-docling). Výsledkem je Markdown se zachovanými tabulkami. Běží jako samostatný server [docling-serve](https://github.com/docling-project/docling-serve) ve vlastním Python prostředí. Stojí na PyTorchi, a proto má prostředí kolem 2,5 GB a při převodu si vezme 1 až 2 GB paměti. Stránka PDF trvá 2 až 5 s, fotka s OCR kolem 20 s.
 2. **Rozpoznání komodity:** podle typických slov (EIC a plynoměr, EAN a elektroměr, vodné a stočné). Jazykový model rozhoduje, jen když slova nestačí.
 3. **Text → data: jazykový model [Qwen3-4B-Instruct](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)** (Alibaba, licence Apache 2.0) ve [4bitové verzi pro MLX](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit). Pro každou komoditu má vlastní zadání a vrací JSON: období, stavy měřidla, spotřebu, cenu a adresu odběrného místa. Model má 4 miliardy parametrů. Ve 4 bitech zabírá 2,3 GB a s textem faktury (až 12 tisíc tokenů) potřebuje kolem 3 GB paměti. Proto aspoň 8 GB paměti: model, docling a macOS se musí vejít najednou.
 4. **Kontrola:** obyčejný Python. Model jen čte, nic nepočítá. Skript ověří aritmetiku každé faktury (konečný − počáteční stav, m³ × koeficient × spalné teplo = kWh u plynu, součet řádků) a opraví typické chyby modelu (záměna MWh a kWh, ztracená desetinná čárka v ceně).
@@ -136,9 +162,20 @@ Každá faktura projde pěti kroky. Jen dva z nich potřebují neuronové sítě
 
 **Instalace:** [uv](https://docs.astral.sh/uv/) stáhne Python i balíčky. Aplikace a docling mají oddělená prostředí, protože jejich závislosti (FastAPI, uvicorn) by se pohádaly o verze.
 
-## Vzdálené služby místo lokálních
+## Claude místo lokálního čtení
 
-Oba náročné kroky jdou poslat ven. V aplikaci je to v **Nastavení**, každý krok zvlášť:
+V **Nastavení → Kdo čte faktury → Claude** jde každá faktura (PDF nebo fotka) do [Claude API](https://platform.claude.com/docs/en/build-with-claude/pdf-support). Docling ani lokální model se nespouštějí.
+
+- **Klíč:** založte si účet na [console.anthropic.com](https://console.anthropic.com), nabijte kredit a vytvořte API klíč. Vloží se do Nastavení. Když pole zůstane prázdné, použije se proměnná `ANTHROPIC_API_KEY` nebo přihlášení přes `ant auth login`.
+- **Model:** výchozí je Claude Opus 5.5, nejpřesnější. Sonnet 5.5 stojí polovinu, Haiku 5.5 je řádově levnější. Na fakturu jdou dva požadavky: typ faktury s odběrným místem a pak data. Soubor se mezi nimi drží v cache API, takže se podruhé platí jen desetina. Stránka PDF je zhruba 3 až 5 tisíc vstupních tokenů. Faktura o třech stranách tak vyjde u Opus 5.5 zhruba na 2 Kč, u Haiku 5.5 na pár haléřů.
+- **Data:** Anthropic data poslaná přes API ve výchozím stavu [nepoužívá k trénování](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training) a [maže je do 30 dnů](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data). Odchází ale celá faktura se jménem, adresou a čísly odběrných míst, a Nastavení to napíše, než režim zapnete.
+- **Cache:** výsledky se ukládají podle hashe souboru a modelu, takže přepočet knihovny Claude znovu neplatí.
+
+Fotky se před odesláním zmenší na 2 400 px a HEIC nebo TIFF se převedou na JPEG vestavěným `sips` z macOS.
+
+## Jiné vzdálené služby
+
+Lokální režim jde rozdělit a poslat ven jen jeden z kroků. V **Nastavení** u volby **Tento Mac**:
 
 - **Převod PDF (docling):**
   - [Docling for IBM watsonx](https://www.ibm.com/products/docling): oficiální [spravovaná služba](https://docling-project.github.io/docling/usage/api_server/managed/) se stejným API. Má zkušební verzi zdarma, pak se platí podle využití. Klíč se posílá jako `X-Api-Key`.
@@ -148,7 +185,7 @@ Oba náročné kroky jdou poslat ven. V aplikaci je to v **Nastavení**, každý
 
 **Co odejde z Macu:** u vzdáleného doclingu celé PDF faktury, u vzdáleného modelu její text, tedy jméno, adresa, čísla odběrných míst, spotřeba a ceny. Aplikace to v Nastavení napíše, než to zapnete. Klíče se ukládají do `~/Library/Application Support/Energie/config.json` s právy jen pro vás.
 
-S oběma kroky venku aplikace nepotřebuje Apple Silicon ani model na disku. Taková instalace (`--remote`) zabere kolem 130 MB (Python, uv a knihovny aplikace).
+S oběma kroky venku aplikace nepotřebuje Apple Silicon ani model na disku, stačí jí instalace `--claude` (kolem 130 MB). Pro většinu lidí je ale jednodušší rovnou [Claude](#claude-místo-lokálního-čtení): jeden klíč místo dvou služeb a umí i fotky.
 
 ## Příkazová řádka
 
@@ -156,9 +193,11 @@ S oběma kroky venku aplikace nepotřebuje Apple Silicon ani model na disku. Tak
 .venv/bin/python -m energie ~/…/energie --out out-all     # celá knihovna, komodita se rozpozná u každého PDF
 .venv/bin/python -m energie ~/…/energie/el --out out-el    # jen elektřina
 .venv/bin/python -m energie <PDF…> --komodita voda         # bez rozpoznávání
+.venv/bin/python -m energie <PDF nebo fotky…> --claude     # čte Claude Opus 5.5 (klíč z ANTHROPIC_API_KEY)
+.venv/bin/python -m energie <…> --claude claude-haiku-5-5  # jiný model Claude
 ```
 
-Vzdálené služby z příkazové řádky:
+Jiné vzdálené služby z příkazové řádky:
 
 ```bash
 .venv/bin/python -m energie <PDF…> --docling https://api.rundocling.com --docling-key … --docling-auth bearer \

@@ -1,4 +1,4 @@
-"""Markdown of an invoice -> structured JSON, with a local MLX language model."""
+"""Invoice -> structured JSON: docling's Markdown for a text model, or the file itself for Claude."""
 import json
 import re
 
@@ -208,15 +208,20 @@ def normalize(data):
     return data
 
 
-def extract(markdown, llm, retries=1, commodity='plyn'):
-    """Structured invoice data; 'is_invoice' says whether the document is a bill for that commodity."""
-    messages = [
-        {'role': 'system', 'content': SPECS[commodity][0]},
-        {'role': 'user', 'content': 'Invoice in Markdown:\n\n' + markdown[:MAX_CHARS]},
-    ]
+def extract(markdown, llm, retries=1, commodity='plyn', document=None):
+    """Structured invoice data; 'is_invoice' says whether the document is a bill for that commodity.
+    document: path of the file itself, for a model that reads files (Claude); markdown is then unused."""
+    prompt = SPECS[commodity][0]
+    if document:
+        prompt = prompt.replace(' that were converted to Markdown', '')
+        user = 'Extract the data from the attached invoice.'
+    else:
+        user = 'Invoice in Markdown:\n\n' + markdown[:MAX_CHARS]
+    messages = [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': user}]
+    files = {'document': document} if document else {}
     last_error = None
     for _ in range(retries + 1):
-        output = llm.chat(messages, max_tokens=4000)
+        output = llm.chat(messages, max_tokens=4000, **files)
         try:
             parsed = parse_json(output)
             if commodity == 'plyn':
@@ -260,6 +265,27 @@ def place_address(markdown, llm):
     except (ValueError, json.JSONDecodeError):
         return None
     return re.sub(r'\s+', ' ', address).strip(' ,') if address else None
+
+
+PROFILE = """Look at the attached Czech document and return ONLY a JSON object, no prose:
+{
+  "commodity": "plyn" | "elektrina" | "voda" | "jine",  // what it bills: natural gas, electricity, water and sewage (vodné a stočné), or anything else (contract, power of attorney, other)
+  "place_id": string or null,  // supply point identifier: EIC for gas (27ZG…), EAN for electricity (18 digits, 859182…), the water company's číslo odběru / číslo objektu
+  "address": string or null    // address of the supply point (odběrné místo, adresa odběrného místa, místo spotřeby, objekt), as printed,
+                               // e.g. "Dlouhá 540/12, 110 00 Praha"; NOT the customer's, mailing (zasílací / korespondenční) or supplier's address
+}"""
+
+
+def profile(llm, document):
+    """Commodity and supply point of a file in one request, for a model that reads files (Claude)."""
+    messages = [{'role': 'system', 'content': PROFILE}, {'role': 'user', 'content': 'Answer for the attached document.'}]
+    data = parse_json(llm.chat(messages, max_tokens=300, document=document))
+    commodity = data.get('commodity') if data.get('commodity') in SPECS else None
+    address = data.get('address')
+    pid = data.get('place_id')
+    return {'commodity': commodity,
+            'place': {'id': re.sub(r'\s', '', str(pid)) if pid else None,
+                      'address': re.sub(r'\s+', ' ', address).strip(' ,') if address else None}}
 
 
 def address_key(address):

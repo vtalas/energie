@@ -111,8 +111,16 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
 </div></div>
 <div class="modal" id="settings" hidden><div class="dialog form" role="dialog" aria-modal="true" aria-labelledby="sTitle">
   <div class="mhead"><b id="sTitle">Nastavení</b></div>
-  <p class="eta">Výchozí je všechno lokálně na tomto Macu. Vzdálené služby se hodí pro Mac bez Apple Silicon nebo s málo pamětí.</p>
-  <fieldset><legend>Převod PDF na text (docling)</legend>
+  <fieldset><legend>Kdo čte faktury</legend>
+    <label class="opt"><input type="radio" name="reader" value="local"><span>Tento Mac<small id="localNote">docling převede PDF a fotky na text s tabulkami, lokální model z něj vyčte údaje. Nic neodchází z Macu.</small></span></label>
+    <label class="opt"><input type="radio" name="reader" value="claude"><span>Claude (Anthropic)<small>Čte PDF i fotky faktur přímo, docling ani lokální model nejsou potřeba. Potřebuje API klíč z console.anthropic.com, platí se za použití (faktura vyjde řádově na desetníky až koruny).</small></span></label>
+    <div class="fields" id="claudeFields">
+      <label class="f">Model<select name="claude_model"></select></label>
+      <label class="f">API klíč<input type="password" name="claude_key" autocomplete="off" placeholder="sk-ant-…"></label>
+    </div>
+  </fieldset>
+  <div id="localFields">
+  <fieldset><legend>Převod PDF a fotek na text (docling)</legend>
     <label class="opt"><input type="radio" name="docling_mode" value="local"><span>Lokálně<small>docling-serve na tomto Macu, spouští se sám</small></span></label>
     <label class="opt"><input type="radio" name="docling_mode" value="remote"><span>Vzdálená služba<small>IBM watsonx Docling, RunDocling nebo vlastní server s docling-serve</small></span></label>
     <div class="fields" id="doclingFields">
@@ -130,6 +138,7 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
       <label class="f">API klíč<input type="password" name="llm_key" autocomplete="off"></label>
     </div>
   </fieldset>
+  </div>
   <div class="privacy" id="privacy"></div>
   <div class="ferr" id="sErr"></div>
   <div class="mfoot"><button class="btn" id="sCancel">Zrušit</button><button class="btn primary" id="sSave">Uložit</button></div>
@@ -154,11 +163,11 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
   </section>
 
   <section class="drop" id="drop">
-    <b>Přetáhněte sem faktury v PDF nebo celou složku</b>
+    <b>Přetáhněte sem faktury (PDF nebo fotky) nebo celou složku</b>
     <p>Aplikace sama pozná, za co faktura je, vytáhne z ní spotřebu, zařadí ji do knihovny podle roku a přepočítá report.</p>
     <div class="kinds"><span><i style="background:var(--plyn)"></i>plyn</span><span><i style="background:var(--elektrina)"></i>elektřina</span><span><i style="background:var(--voda)"></i>voda</span></div>
     <button class="btn primary" id="choose">Vybrat soubory…</button>
-    <input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+    <input type="file" id="file" accept="application/pdf,.pdf,image/*,.heic,.heif" multiple hidden>
   </section>
 
   <section class="jobs" id="jobs" hidden>
@@ -188,9 +197,10 @@ async function post(url, body) {
   return r.json();
 }
 
+const DOC = /\.(pdf|jpe?g|png|heic|heif|webp|tiff?|gif)$/i;
 async function upload(files) {
   if (!state?.library) { alert('Nejdřív vyberte, kam se mají faktury ukládat.'); return; }
-  const pdfs = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  const pdfs = [...files].filter(f => DOC.test(f.name) || f.type === 'application/pdf' || f.type.startsWith('image/'));
   if (!pdfs.length) return;
   const fd = new FormData();
   pdfs.forEach(f => fd.append('files', f, f.name));
@@ -211,11 +221,11 @@ addEventListener('drop', e => {
   filesFromEntries(entries).then(upload);
 });
 
-// Dropped folders are walked recursively; only PDFs are uploaded.
+// Dropped folders are walked recursively; only PDFs and images are uploaded.
 async function filesFromEntries(entries) {
   const out = [];
   const walk = async entry => {
-    if (entry.isFile) { if (/\.pdf$/i.test(entry.name)) out.push(await new Promise((ok, ko) => entry.file(ok, ko))); return; }
+    if (entry.isFile) { if (DOC.test(entry.name)) out.push(await new Promise((ok, ko) => entry.file(ok, ko))); return; }
     const reader = entry.createReader();
     for (let batch; (batch = await new Promise((ok, ko) => reader.readEntries(ok, ko))).length;) for (const e of batch) await walk(e);
   };
@@ -304,14 +314,14 @@ function render() {
   $('suggested').textContent = state.suggested_library.replace(/^\/Users\/[^/]+/, '~');
   const d = $('docling');
   d.className = 'pill ' + state.docling;
-  d.textContent = {ok: 'docling běží', starting: 'spouštím docling…', down: 'docling stojí', remote: 'docling vzdálený', unknown: 'docling'}[state.docling];
+  d.textContent = {ok: 'docling běží', starting: 'spouštím docling…', down: 'docling stojí', remote: 'docling vzdálený', claude: 'čte Claude', unknown: 'docling'}[state.docling];
   d.title = state.docling === 'down' ? 'Spustí se sám při prvním importu nového PDF' : '';
   renderJobs(); renderTabs(); renderView(); renderModal();
 }
 
 
 // ---- progress modal
-const JOB_STEPS = [['converting', 'Převod PDF'], ['detecting', 'Rozpoznání'], ['reading', 'Čtení faktury'], ['placed', 'Zařazení']];
+const JOB_STEPS = [['converting', 'Převod na text'], ['detecting', 'Rozpoznání'], ['reading', 'Čtení faktury'], ['placed', 'Zařazení']];
 const BUILD_STEP = {cache: 'z cache', place: 'čtu adresu odběrného místa', converting: 'převádím PDF', reading: 'čtu fakturu modelem', render: 'kreslím report', docling: 'spouštím docling'};
 const DONE_TEXT = {placed: 'zařazeno', duplicate: 'duplicita', rejected: 'odmítnuto', error: 'chyba'};
 let hiddenBatch = localStorage.getItem('hiddenBatch'), closedBatch = localStorage.getItem('closedBatch');
@@ -354,9 +364,10 @@ function renderModal() {
     html += `<div class="sec"><h3>Import<span>${finished.length} / ${jobs.length}</span></h3>` +
       `<div class="prog"><i style="width:${finished.length / jobs.length * 100}%"></i></div>`;
     if (cur) {
-      const idx = JOB_STEPS.findIndex(([k]) => k === cur.status);
+      const steps = state.docling === 'claude' ? JOB_STEPS.slice(1) : JOB_STEPS;  // Claude reads the file itself
+      const idx = steps.findIndex(([k]) => k === cur.status);
       html += `<div class="cur"><div class="fn" title="${esc(cur.name)}">${esc(cur.name)}</div><div class="steps">` +
-        JOB_STEPS.map(([k, label], i) => `<span class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${label}${i === idx ? ' · ' + dur(now - cur.step_started) : ''}</span>`).join('') +
+        steps.map(([k, label], i) => `<span class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${label}${i === idx ? ' · ' + dur(now - cur.step_started) : ''}</span>`).join('') +
         `</div></div>`;
     }
     if (!done) html += `<div class="eta">${eta != null ? `Zbývá asi ${dur(eta)}` : left ? 'Odhad času po první faktuře…' : ''}` +
@@ -394,37 +405,47 @@ const F = () => $('settings').querySelector('.dialog');
 const val = n => F().querySelector(`[name=${n}]`);
 const radio = n => F().querySelector(`[name=${n}]:checked`)?.value;
 function syncSettings() {
+  const claude = radio('reader') === 'claude';
+  $('claudeFields').hidden = !claude;
+  $('localFields').hidden = claude;
   $('doclingFields').hidden = radio('docling_mode') !== 'remote';
   $('llmFields').hidden = radio('llm_mode') !== 'remote';
   const out = [];
   if (radio('docling_mode') === 'remote') out.push('celé PDF faktury');
   if (radio('llm_mode') === 'remote') out.push('text faktury');
-  $('privacy').hidden = !out.length;
-  $('privacy').innerHTML = out.length ? `<b>Faktury opustí tento Mac.</b> Vzdálené službě se pošle ${out.join(' a ')}: jméno, adresa, čísla odběrných míst, spotřeba a ceny. Řiďte se jejími podmínkami zpracování dat.` : '';
+  $('privacy').hidden = !claude && !out.length;
+  $('privacy').innerHTML = claude
+    ? '<b>Faktury opustí tento Mac.</b> Claude API (Anthropic, USA) se pošle celé PDF nebo fotka faktury: jméno, adresa, čísla odběrných míst, spotřeba a ceny. Anthropic data z API ve výchozím stavu nepoužívá k trénování modelů a maže je do 30 dnů.'
+    : out.length ? `<b>Faktury opustí tento Mac.</b> Vzdálené službě se pošle ${out.join(' a ')}: jméno, adresa, čísla odběrných míst, spotřeba a ceny. Řiďte se jejími podmínkami zpracování dat.` : '';
 }
 $('openSettings').onclick = async () => {
   const st = await (await fetch('/api/settings')).json();
-  for (const n of ['docling_mode', 'llm_mode']) F().querySelector(`[name=${n}][value=${st[n]}]`).checked = true;
+  for (const n of ['reader', 'docling_mode', 'llm_mode']) F().querySelector(`[name=${n}][value=${st[n]}]`).checked = true;
+  val('claude_model').innerHTML = Object.entries(st.claude_models).map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
+  val('claude_model').value = st.claude_model;
+  if (!st.has_local_model) $('localNote').textContent = 'Lokální model není nainstalovaný (instalace bez něj). Jde použít jen se vzdáleným API níže.';
   for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model']) val(n).value = st[n];
-  for (const n of ['docling_key', 'llm_key']) { val(n).value = ''; val(n).placeholder = st[n + '_set'] ? 'uložený (prázdné = ponechat)' : ''; }
+  for (const n of ['docling_key', 'llm_key', 'claude_key']) { val(n).value = ''; val(n).placeholder = st[n + '_set'] ? 'uložený (prázdné = ponechat)' : n === 'claude_key' ? 'sk-ant-… (prázdné = ANTHROPIC_API_KEY)' : ''; }
   $('localModel').textContent = st.local_model + ' přes MLX, potřebuje Apple Silicon';
   $('sErr').textContent = ''; syncSettings(); $('settings').hidden = false;
 };
 F().addEventListener('change', syncSettings);
 $('sCancel').onclick = () => { $('settings').hidden = true; };
 $('sSave').onclick = async () => {
-  const body = {docling_mode: radio('docling_mode'), llm_mode: radio('llm_mode')};
-  for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model']) body[n] = val(n).value.trim();
-  for (const n of ['docling_key', 'llm_key']) if (val(n).value) body[n] = val(n).value;
+  const body = {reader: radio('reader'), docling_mode: radio('docling_mode'), llm_mode: radio('llm_mode')};
+  for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model', 'claude_model']) body[n] = val(n).value.trim();
+  for (const n of ['docling_key', 'llm_key', 'claude_key']) if (val(n).value) body[n] = val(n).value.trim();
   try { await post('/api/settings', body); $('settings').hidden = true; refresh(); } catch (err) {
     try { $('sErr').textContent = JSON.parse(err.message).detail; } catch { $('sErr').textContent = err.message; }
   }
 };
 
-let timer;
+let timer, askedForKey = false;
 async function refresh() {
   clearTimeout(timer);
   try { state = await (await fetch('/api/state')).json(); render(); } catch (e) { /* server restarting */ }
+  // Installed without the local model and no Claude key yet: ask once, after the library is chosen.
+  if (state?.needs_claude_key && state.library && !askedForKey && $('settings').hidden) { askedForKey = true; $('openSettings').click(); }
   const busy = state && (state.busy || state.pending_builds.length || Object.values(state.builds).some(b => b.status === 'building'));
   timer = setTimeout(refresh, busy ? 1000 : 4000);
 }

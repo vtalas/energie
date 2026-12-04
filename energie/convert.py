@@ -1,25 +1,28 @@
-"""PDF -> Markdown through a local docling-serve instance."""
+"""PDF or photo -> Markdown through docling-serve (local or hosted)."""
 import json
 import os
 import urllib.error
 import urllib.request
 import uuid
 
+from .documents import load
+
+EXT = {'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif'}
+
 
 def convert_pdf(path, base_url, timeout=900, api_key=None, auth='x-api-key'):
-    """Send one PDF to docling-serve /v1/convert/file and return its Markdown.
+    """Send one PDF or image to docling-serve /v1/convert/file and return its Markdown.
 
     auth: 'x-api-key' (docling-serve, IBM watsonx) or 'bearer' (Authorization: Bearer, e.g. RunDocling).
     """
-    with open(path, 'rb') as f:
-        data = f.read()
+    data, media = load(path)
 
     boundary = uuid.uuid4().hex
     body = b''.join([
         f'--{boundary}\r\nContent-Disposition: form-data; name="to_formats"\r\n\r\nmd\r\n'.encode(),
         # A fixed ASCII filename: real names carry diacritics and bullets.
-        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="document.pdf"\r\n'
-        f'Content-Type: application/pdf\r\n\r\n'.encode() + data + b'\r\n',
+        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="document.{EXT[media]}"\r\n'
+        f'Content-Type: {media}\r\n\r\n'.encode() + data + b'\r\n',
         f'--{boundary}--\r\n'.encode(),
     ])
     req = urllib.request.Request(
