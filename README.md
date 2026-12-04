@@ -128,7 +128,7 @@ Pro elektřinu jsou sloupce `datum;elektromer;stav_kwh`, pro vodu `datum;vodomer
 
 ### Srovnání: docling, knihovny bez AI, Mistral OCR a Claude
 
-Měřeno na 40 skutečných fakturách (plyn, elektřina, voda; 156 stran, všechny s textovou vrstvou) skriptem [`scripts/benchmark.py`](scripts/benchmark.py). Převodníky dávají Markdown, který čte stejný lokální model se stejným zadáním. Claude dostává samotné PDF. Ručně ověřené hodnoty nemáme, za referenci slouží Claude Opus 5.5: se Sonnetem 5.5 se shodl ve všech polích, všechny jeho údaje prošly aritmetickou kontrolou a všechna jeho čísla v PDF opravdu stojí. „Věcně správně“ znamená shodu s referencí v období, čísle faktury a počtu řádků odečtů a v celkové spotřebě a ceně s tolerancí 0,5 % (useknuté haléře nebo desetiny kWh se nepočítají jako chyba).
+Měřeno na 40 skutečných fakturách (plyn, elektřina, voda; 156 stran, všechny s textovou vrstvou) skriptem [`scripts/benchmark.py`](scripts/benchmark.py). HTML report se všemi chybami vytvoří [`scripts/benchmark_report.py`](scripts/benchmark_report.py) (`--anonymize` pro verzi bez názvů souborů a částek). Převodníky dávají Markdown, který čte stejný lokální model se stejným zadáním. Claude dostává samotné PDF. Ručně ověřené hodnoty nemáme, za referenci slouží Claude Opus 5.5: se Sonnetem 5.5 se shodl ve všech polích, všechny jeho údaje prošly aritmetickou kontrolou a všechna jeho čísla v PDF opravdu stojí. „Věcně správně“ znamená shodu s referencí v období, čísle faktury a počtu řádků odečtů a v celkové spotřebě a ceně s tolerancí 0,5 % (useknuté haléře nebo desetiny kWh se nepočítají jako chyba).
 
 - **Claude Sonnet 5.5:** 40/40 faktur věcně správně, 3 s na fakturu, 0,03 USD na fakturu.
 - **Claude Haiku 5.5:** 39/40, 4 s, 0,002 USD.
