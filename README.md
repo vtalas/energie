@@ -124,13 +124,28 @@ Pro elektřinu jsou sloupce `datum;elektromer;stav_kwh`, pro vodu `datum;vodomer
 - **Uvnitř:** specializované modely. Model rozvržení stránky ([DocLayNet](https://arxiv.org/abs/2408.09869)) najde nadpisy, odstavce, sloupce a tabulky a určí pořadí čtení. TableFormer složí tabulku do řádků a sloupců. U skenů a fotek čte OCR. Volitelně umí celou stránku přečíst malým vizuálně-jazykovým modelem Granite-Docling.
 - **Lokálně:** běží bez internetu, výslovně i pro citlivá data a uzavřené sítě. [docling-serve](https://github.com/docling-project/docling-serve) k tomu přidává HTTP API. Hotový kontejner má kolem 4,4 GB, protože obsahuje PyTorch a váhy modelů.
 
-**V téhle aplikaci** dělá docling z PDF nebo fotky faktury Markdown s tabulkami, ze kterého pak malý lokální model čte čísla. Docling sám fakturám nerozumí, jen je připraví ke čtení. Je to nutné? Změřili jsme to na 40 skutečných fakturách se stejným modelem a zadáním, jen místo doclingu dostal model holý text z PDF (všechny měly textovou vrstvu):
+**V téhle aplikaci** dělá docling z PDF nebo fotky faktury Markdown s tabulkami, ze kterého pak malý lokální model čte čísla. Docling sám fakturám nerozumí, jen je připraví ke čtení.
 
-- shodně dopadlo jen 12 ze 40 faktur,
-- u 14 z 15 vodních faktur model nenašel číslo faktury, přestože v textu bylo,
-- u 8 faktur ztratil haléře (2 119,04 → 2 119) a u 3 plynových vzal jinou částku z faktury.
+### Srovnání: docling, knihovny bez AI, Mistral OCR a Claude
 
-Bez tabulek se 4miliardový model plete, a docling proto v lokálním režimu zůstává. Na fotky a skeny je potřeba tak jako tak, protože tam žádný text není.
+Měřeno na 40 skutečných fakturách (plyn, elektřina, voda; 156 stran, všechny s textovou vrstvou) skriptem [`scripts/benchmark.py`](scripts/benchmark.py). Převodníky dávají Markdown, který čte stejný lokální model se stejným zadáním. Claude dostává samotné PDF. Ručně ověřené hodnoty nemáme, za referenci slouží Claude Opus 5.5: se Sonnetem 5.5 se shodl ve všech polích, všechny jeho údaje prošly aritmetickou kontrolou a všechna jeho čísla v PDF opravdu stojí. „Věcně správně“ znamená shodu s referencí v období, čísle faktury a počtu řádků odečtů a v celkové spotřebě a ceně s tolerancí 0,5 % (useknuté haléře nebo desetiny kWh se nepočítají jako chyba).
+
+- **Claude Sonnet 5.5:** 40/40 faktur věcně správně, 3 s na fakturu, 0,03 USD na fakturu.
+- **Claude Haiku 5.5:** 39/40, 4 s, 0,002 USD.
+- **Claude Opus 5.5 (reference):** 5 s, 0,07 USD.
+- **Mistral OCR 4.1 + lokální model:** 35/40, 15 s, 0,015 USD (OCR).
+- **pdfplumber + lokální model:** 33/40, 10 s, zdarma.
+- **MarkItDown + lokální model:** 33/40, 10 s, zdarma.
+- **PyMuPDF4LLM + lokální model:** 31/40, 11 s, zdarma.
+- **docling + lokální model:** 27/40, 10 s + převod, zdarma.
+- **holý text z PDF + lokální model:** 17/40, 8 s, zdarma.
+
+Co z toho plyne:
+
+- Lokální model potřebuje dostat tabulky jako tabulky. Z holého textu nenajde u vodních faktur číslo faktury a plete si částky. Na to ale stačí i lehké knihovny bez AI, docling si tu nevede lépe. Jeho typická chyba byla jiné číslo místo čísla faktury (dvě různé faktury se stejným číslem).
+- Chyby lokálního modelu jsou hlavně záměny částek (celková cena za jiný řádek faktury) a řádu (61 000 kWh místo 61). Aritmetická kontrola z nich chytí jen část.
+- Claude čte PDF přímo a spolehlivě. Haiku za pár haléřů na fakturu dopadl skoro stejně jako Opus.
+- Docling je opravdu potřeba jen na fotky a skeny bez textové vrstvy, kde nahrazuje OCR.
 
 **V režimu Claude** docling odpadá. Claude čte PDF i obrázky sám: vidí stránku jako obrázek i s textovou vrstvou, tabulky si přečte bez pomoci a na disku nic dalšího nepotřebuje.
 

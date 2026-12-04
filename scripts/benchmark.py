@@ -87,7 +87,7 @@ def conv_markitdown(pdf, sha):
 def conv_mistral(pdf, sha):
     key = os.environ['MISTRAL_API_KEY']
     # Without table_format the tables come inline in each page's Markdown.
-    body = json.dumps({'model': 'mistral-ocr-latest',
+    body = json.dumps({'model': 'mistral-ocr-4-1',
                        'document': {'type': 'document_url',
                                     'document_url': 'data:application/pdf;base64,' + base64.b64encode(Path(pdf).read_bytes()).decode()}})
     req = urllib.request.Request('https://api.mistral.ai/v1/ocr', data=body.encode(),
