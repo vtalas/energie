@@ -266,8 +266,10 @@ def render(result, skipped, errors, model_id):
                  'Spotřebu přes výměnu pak nástroj spočítá přesně místo odhadu.'
                  + (f' Použito {len(result["manual_readings"])} ručních odečtů.' if result.get('manual_readings') else '') + '</p>')
     conversion = (', převedený na kWh průměrem koeficientů sousedních faktur' if L['folder'] == 'plyn' else '')
-    parts.append('<h2>Jak to počítá</h2><p class="method">PDF převádí do Markdownu lokální docling-serve, údaje z něj vytahuje lokální model '
-                 f'{escape(model_id)} (MLX) a aritmetiku každé faktury kontroluje skript ({L["check"]}). '
+    reads = (f'Fakturu čte přímo {escape(model_id)}' if 'Claude API' in model_id else
+             f'PDF převádí na text s tabulkami knihovna pdfplumber, údaje z něj vytahuje model {escape(model_id)}'
+             + ('' if 'API' in model_id else ' (MLX, na tomto Macu)'))
+    parts.append(f'<h2>Jak to počítá</h2><p class="method">{reads} a aritmetiku každé faktury kontroluje skript ({L["check"]}). '
                  f'Mezera je každý den, který nepokrývá žádná faktura. Když stav {L["meter_gen"]} na konci jedné faktury a na začátku další známe, '
                  f'spotřeba v mezeře je jejich rozdíl{conversion}. Jinak ji nástroj odhadne podle průměru stejných měsíců v ostatních letech, '
                  'a když měsíční data chybí, podle průměrné denní spotřeby. Roční součty rozkládají '

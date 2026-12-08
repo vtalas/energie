@@ -1,5 +1,4 @@
 # Only for scripts/benchmark.py
 pypdfium2
 pymupdf4llm
-pdfplumber
 markitdown[pdf]

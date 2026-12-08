@@ -1,4 +1,4 @@
-"""Invoice -> structured JSON: docling's Markdown for a text model, or the file itself for Claude."""
+"""Invoice -> structured JSON: the PDF's Markdown for a text model, or the file itself for Claude."""
 import json
 import re
 

@@ -1,11 +1,11 @@
 """Compare ways of reading invoices on your own library: PDF converters + the local model, or Claude reading the file.
 
-    .venv/bin/python scripts/benchmark.py <library> --methods docling pypdfium2 pymupdf4llm pdfplumber markitdown
+    .venv/bin/python scripts/benchmark.py <library> --methods pypdfium2 pymupdf4llm pdfplumber markitdown
     .venv/bin/python scripts/benchmark.py <library> --methods mistral-ocr claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5
 
-Converters (docling, pypdfium2 = the bare text layer, pymupdf4llm, pdfplumber, markitdown, mistral-ocr, and docling's
-VLM pipeline with granite-docling-v1 / -v2-500m / -v2-2b on a local docling-serve at DOCLING_URL) turn the PDF into
-Markdown and the local model reads it with the app's prompts. Claude methods send the PDF itself. The commodity of each
+Converters (pypdfium2 = the bare text layer, pymupdf4llm, pdfplumber = the app's own, markitdown, mistral-ocr) turn
+the PDF into Markdown and the local model reads it with the app's prompts. Results of docling and its Granite Docling
+VLMs, measured in 2026-12 before docling left the app, stay in the results folder and in the report. Claude methods send the PDF itself. The commodity of each
 invoice comes from the app's cache, so every method reads the same invoices with the same prompt.
 
 There are no hand-checked answers, so the report measures three things that need none:
@@ -37,7 +37,6 @@ from energie.extract import extract  # noqa: E402
 HOME = Path(os.environ.get('ENERGIE_HOME', Path.home() / 'Library' / 'Application Support' / 'Energie'))
 CACHE = HOME / 'cache'
 LOCAL_MODEL = 'mlx-community/Qwen3-4B-Instruct-2507-4bit'
-SUFFIX = {'plyn': 'v2', 'elektrina': 'el.v1', 'voda': 'voda.v1'}
 FIELDS = ['billing_start', 'billing_end', 'total_kwh', 'total_cost_czk', 'invoice_number', 'readings']
 # USD per million tokens (input, cache read, output), for the cost column.
 PRICES = {'claude-haiku-5-5': (0.10, 0.01, 0.50), 'claude-sonnet-5-5': (2, 0.10, 10), 'claude-opus-5-5': (4, 0.20, 20)}
@@ -45,11 +44,6 @@ MISTRAL_USD_PER_PAGE = 4 / 1000
 
 
 # ---- converters: PDF -> Markdown
-
-def conv_docling(pdf, sha):
-    # Markdown docling-serve made when the app still used it (until 2026-12); docling is no longer installed.
-    return (CACHE / f'{sha}.md').read_text(encoding='utf-8')
-
 
 def conv_pypdfium2(pdf, sha):
     import pypdfium2 as pdfium
@@ -93,38 +87,8 @@ def conv_mistral(pdf, sha):
     return '\n\n'.join(pages), {'pages': len(result['pages']), 'model': result.get('model')}
 
 
-DOCLING_URL = os.environ.get('DOCLING_URL', 'http://127.0.0.1:5002')
-
-
-def conv_granite(preset):
-    """docling-serve with its VLM pipeline: one vision-language model reads each page image
-    (Granite-Docling 258M = V1, Granite Docling V2 500M / 2B), instead of layout model + TableFormer + OCR."""
-    def conv(pdf, sha):
-        import uuid
-        b = uuid.uuid4().hex
-        fields = [('pipeline', 'vlm'), ('vlm_pipeline_preset', preset), ('to_formats', 'md'), ('image_export_mode', 'placeholder')]
-        body = b''.join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields)
-        body += (f'--{b}\r\nContent-Disposition: form-data; name="files"; filename="invoice.pdf"\r\n'
-                 f'Content-Type: application/pdf\r\n\r\n').encode() + Path(pdf).read_bytes() + f'\r\n--{b}--\r\n'.encode()
-        req = urllib.request.Request(DOCLING_URL + '/v1/convert/file', data=body,
-                                     headers={'Content-Type': f'multipart/form-data; boundary={b}'})
-        with urllib.request.urlopen(req, timeout=1800) as resp:
-            result = json.load(resp)
-        if result.get('status') != 'success':
-            raise RuntimeError(f'docling-serve {preset}: {result.get("status")} {result.get("errors")}')
-        md = result['document']['md_content'] or ''
-        keep = HOME / 'benchmark' / '_markdown' / preset
-        keep.mkdir(parents=True, exist_ok=True)
-        (keep / f'{sha}.md').write_text(md, encoding='utf-8')
-        return md, {'docling_seconds': result.get('processing_time')}
-    return conv
-
-
-CONVERTERS = {'docling': conv_docling, 'pypdfium2': conv_pypdfium2, 'pymupdf4llm': conv_pymupdf4llm,
-              'pdfplumber': conv_pdfplumber, 'markitdown': conv_markitdown, 'mistral-ocr': conv_mistral,
-              'granite-docling-v1': conv_granite('granite_docling'),
-              'granite-docling-v2-500m': conv_granite('granite_docling_v2_500m'),
-              'granite-docling-v2-2b': conv_granite('granite_docling_v2_2b')}
+CONVERTERS = {'pypdfium2': conv_pypdfium2, 'pymupdf4llm': conv_pymupdf4llm, 'pdfplumber': conv_pdfplumber,
+              'markitdown': conv_markitdown, 'mistral-ocr': conv_mistral}
 
 
 # ---- one method on one invoice
@@ -175,10 +139,6 @@ def run_one(method, pdf, sha, commodity):
         meta = {'usage': dict(u), 'usd': (u['input'] * inp + u['cache_read'] * cr + u['cache_write'] * inp * 1.25
                                           + u['output'] * out) / 1e6}
     else:
-        if method == 'docling':
-            cached = CACHE / f'{sha}.Qwen3-4B-Instruct-2507-4bit.{SUFFIX[commodity]}.json'
-            if cached.exists():  # what the app itself extracted
-                return json.loads(cached.read_text(encoding='utf-8')), {'seconds': None, 'from_app_cache': True}
         conv = CONVERTERS[method](pdf, sha)
         md, meta = conv if isinstance(conv, tuple) else (conv, {})
         if 'pages' in meta:
@@ -272,7 +232,7 @@ def report(lib_files, methods, results_dir):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('library', help='library folder (plyn/, el/, voda/ with PDFs)')
-    ap.add_argument('--methods', nargs='+', default=['docling', 'pypdfium2', 'pymupdf4llm', 'pdfplumber', 'markitdown'],
+    ap.add_argument('--methods', nargs='+', default=['pypdfium2', 'pymupdf4llm', 'pdfplumber', 'markitdown'],
                     choices=list(CONVERTERS) + list(PRICES))
     ap.add_argument('--out', default=str(HOME / 'benchmark'))
     ap.add_argument('--report-only', action='store_true', help='score the results already there, run nothing')
