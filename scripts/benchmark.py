@@ -3,7 +3,8 @@
     .venv/bin/python scripts/benchmark.py <library> --methods docling pypdfium2 pymupdf4llm pdfplumber markitdown
     .venv/bin/python scripts/benchmark.py <library> --methods mistral-ocr claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5
 
-Converters (docling, pypdfium2 = the bare text layer, pymupdf4llm, pdfplumber, markitdown, mistral-ocr) turn the PDF into
+Converters (docling, pypdfium2 = the bare text layer, pymupdf4llm, pdfplumber, markitdown, mistral-ocr, and docling's
+VLM pipeline with granite-docling-v1 / -v2-500m / -v2-2b on a local docling-serve at DOCLING_URL) turn the PDF into
 Markdown and the local model reads it with the app's prompts. Claude methods send the PDF itself. The commodity of each
 invoice comes from the app's cache, so every method reads the same invoices with the same prompt.
 
@@ -46,6 +47,7 @@ MISTRAL_USD_PER_PAGE = 4 / 1000
 # ---- converters: PDF -> Markdown
 
 def conv_docling(pdf, sha):
+    # Markdown docling-serve made when the app still used it (until 2026-12); docling is no longer installed.
     return (CACHE / f'{sha}.md').read_text(encoding='utf-8')
 
 
@@ -61,22 +63,9 @@ def conv_pymupdf4llm(pdf, sha):
 
 
 def conv_pdfplumber(pdf, sha):
-    """Tables as Markdown tables, the rest of the page as text around them."""
-    import pdfplumber
-    out = []
-    with pdfplumber.open(pdf) as doc:
-        for page in doc.pages:
-            tables = page.find_tables()
-            rest = page
-            for t in tables:
-                rest = rest.outside_bbox(t.bbox)
-            out.append(rest.extract_text() or '')
-            for t in tables:
-                rows = [[re.sub(r'\s+', ' ', c or '').strip() for c in row] for row in t.extract()]
-                if rows:
-                    out.append('\n'.join(['| ' + ' | '.join(rows[0]) + ' |', '|' + '---|' * len(rows[0])]
-                                         + ['| ' + ' | '.join(r) + ' |' for r in rows[1:]]))
-    return '\n\n'.join(out)
+    """The app's own local converter: tables as Markdown tables, the rest of the page as text."""
+    from energie.convert import convert_pdf
+    return convert_pdf(pdf)
 
 
 def conv_markitdown(pdf, sha):
@@ -104,8 +93,38 @@ def conv_mistral(pdf, sha):
     return '\n\n'.join(pages), {'pages': len(result['pages']), 'model': result.get('model')}
 
 
+DOCLING_URL = os.environ.get('DOCLING_URL', 'http://127.0.0.1:5002')
+
+
+def conv_granite(preset):
+    """docling-serve with its VLM pipeline: one vision-language model reads each page image
+    (Granite-Docling 258M = V1, Granite Docling V2 500M / 2B), instead of layout model + TableFormer + OCR."""
+    def conv(pdf, sha):
+        import uuid
+        b = uuid.uuid4().hex
+        fields = [('pipeline', 'vlm'), ('vlm_pipeline_preset', preset), ('to_formats', 'md'), ('image_export_mode', 'placeholder')]
+        body = b''.join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields)
+        body += (f'--{b}\r\nContent-Disposition: form-data; name="files"; filename="invoice.pdf"\r\n'
+                 f'Content-Type: application/pdf\r\n\r\n').encode() + Path(pdf).read_bytes() + f'\r\n--{b}--\r\n'.encode()
+        req = urllib.request.Request(DOCLING_URL + '/v1/convert/file', data=body,
+                                     headers={'Content-Type': f'multipart/form-data; boundary={b}'})
+        with urllib.request.urlopen(req, timeout=1800) as resp:
+            result = json.load(resp)
+        if result.get('status') != 'success':
+            raise RuntimeError(f'docling-serve {preset}: {result.get("status")} {result.get("errors")}')
+        md = result['document']['md_content'] or ''
+        keep = HOME / 'benchmark' / '_markdown' / preset
+        keep.mkdir(parents=True, exist_ok=True)
+        (keep / f'{sha}.md').write_text(md, encoding='utf-8')
+        return md, {'docling_seconds': result.get('processing_time')}
+    return conv
+
+
 CONVERTERS = {'docling': conv_docling, 'pypdfium2': conv_pypdfium2, 'pymupdf4llm': conv_pymupdf4llm,
-              'pdfplumber': conv_pdfplumber, 'markitdown': conv_markitdown, 'mistral-ocr': conv_mistral}
+              'pdfplumber': conv_pdfplumber, 'markitdown': conv_markitdown, 'mistral-ocr': conv_mistral,
+              'granite-docling-v1': conv_granite('granite_docling'),
+              'granite-docling-v2-500m': conv_granite('granite_docling_v2_500m'),
+              'granite-docling-v2-2b': conv_granite('granite_docling_v2_2b')}
 
 
 # ---- one method on one invoice

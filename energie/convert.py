@@ -1,48 +1,38 @@
-"""PDF or photo -> Markdown through docling-serve (local or hosted)."""
-import json
-import os
-import urllib.error
-import urllib.request
-import uuid
+"""PDF -> Markdown for the local model, with pdfplumber: tables as Markdown tables, the rest of the page as text.
 
-from .documents import load
+Reads the PDF's text layer, so it needs no model and takes well under a second per invoice. On 40 real invoices it
+beat docling with the same local model (33 against 27 materially correct, see README). Photos and scans have no text
+layer: Claude reads those.
+"""
+import re
+from pathlib import Path
 
-EXT = {'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif'}
+NO_TEXT = ('{what} nemá textovou vrstvu, lokálně ji přečíst nejde. '
+           'Fotky a skeny čte Claude: Nastavení → Kdo čte faktury → Claude.')
+MIN_CHARS = 50  # less than this in the whole file: a scan with at most a stray header
 
 
-def convert_pdf(path, base_url, timeout=900, api_key=None, auth='x-api-key'):
-    """Send one PDF or image to docling-serve /v1/convert/file and return its Markdown.
-
-    auth: 'x-api-key' (docling-serve, IBM watsonx) or 'bearer' (Authorization: Bearer, e.g. RunDocling).
-    """
-    data, media = load(path)
-
-    boundary = uuid.uuid4().hex
-    body = b''.join([
-        f'--{boundary}\r\nContent-Disposition: form-data; name="to_formats"\r\n\r\nmd\r\n'.encode(),
-        # A fixed ASCII filename: real names carry diacritics and bullets.
-        f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="document.{EXT[media]}"\r\n'
-        f'Content-Type: {media}\r\n\r\n'.encode() + data + b'\r\n',
-        f'--{boundary}--\r\n'.encode(),
-    ])
-    req = urllib.request.Request(
-        base_url.rstrip('/') + '/v1/convert/file',
-        data=body,
-        headers={'Content-Type': f'multipart/form-data; boundary={boundary}', 'Accept': 'application/json'},
-    )
-    api_key = api_key or os.environ.get('DOCLING_API_KEY')
-    if api_key:
-        if auth == 'bearer':
-            req.add_header('Authorization', f'Bearer {api_key}')
-        else:
-            req.add_header('X-Api-Key', api_key)
-
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            result = json.load(resp)
-    except urllib.error.HTTPError as err:
-        hint = ' (chybí nebo nesedí API klíč)' if err.code in (401, 403) else ''
-        raise RuntimeError(f'docling {base_url}: HTTP {err.code}{hint}') from None
-    if result.get('status') not in ('success', 'partial_success'):
-        raise RuntimeError(f'docling-serve failed on {path}: {result.get("status")} {result.get("errors")}')
-    return result['document']['md_content']
+def convert_pdf(path):
+    path = Path(path)
+    if path.suffix.lower() != '.pdf':
+        raise RuntimeError(NO_TEXT.format(what='Fotka'))
+    import pdfplumber
+    out, chars = [], 0
+    with pdfplumber.open(path) as doc:
+        for page in doc.pages:
+            tables = page.find_tables()
+            rest = page
+            for t in tables:
+                rest = rest.outside_bbox(t.bbox)
+            text = rest.extract_text() or ''
+            chars += len(text.strip())
+            out.append(text)
+            for t in tables:
+                rows = [[re.sub(r'\s+', ' ', c or '').strip() for c in row] for row in t.extract()]
+                if rows:
+                    chars += sum(len(c) for r in rows for c in r)
+                    out.append('\n'.join(['| ' + ' | '.join(rows[0]) + ' |', '|' + '---|' * len(rows[0])]
+                                         + ['| ' + ' | '.join(r) + ' |' for r in rows[1:]]))
+    if chars < MIN_CHARS:
+        raise RuntimeError(NO_TEXT.format(what='PDF'))
+    return '\n\n'.join(out)

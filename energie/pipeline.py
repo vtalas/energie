@@ -1,7 +1,7 @@
 """Shared core of the CLI and the app: invoice file -> commodity -> invoice data -> library -> report.
 
-Local mode: docling turns the PDF or photo into Markdown with tables, a local model reads that.
-Claude mode: Claude reads the file itself; docling is not used."""
+Local mode: pdfplumber turns the PDF into Markdown with tables, a local model reads that.
+Claude mode: Claude reads the file itself, PDF or photo."""
 import csv
 import hashlib
 import json
@@ -20,7 +20,7 @@ from .extract import (PLACE_VERSION, SPECS, cache_suffix, check_invoice_number, 
 from .report import render
 
 DEFAULT_MODEL = 'mlx-community/Qwen3-4B-Instruct-2507-4bit'
-DEFAULT_DOCLING = 'http://127.0.0.1:5002'
+CONVERTER = 'pdfplumber'  # part of the cache names: Markdown and data read from it
 COMMODITIES = list(an.LABELS)
 FOLDERS = {c: an.LABELS[c]['folder'] for c in COMMODITIES}
 
@@ -30,26 +30,25 @@ def sha_of(path):
 
 
 class Engine:
-    def __init__(self, cache, docling=DEFAULT_DOCLING, model=DEFAULT_MODEL, log=print,
-                 docling_key=None, docling_auth='x-api-key', llm_url=None, llm_key=None, claude_model=None, claude_key=None):
-        """claude_model set: Claude reads the files and docling and the local model are not used."""
+    def __init__(self, cache, model=DEFAULT_MODEL, log=print, llm_url=None, llm_key=None, claude_model=None, claude_key=None):
+        """claude_model set: Claude reads the files and the local model is not used."""
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
-        self.docling, self.log = docling, log
+        self.log = log
         self.model = claude_model or model
-        self.slug = self.model.split('/')[-1].replace(':', '-')
-        self.docling_key, self.docling_auth = docling_key, docling_auth
         self.llm = Claude(claude_model, claude_key) if claude_model else make_llm(model, llm_url, llm_key)
         self.direct = getattr(self.llm, 'reads_files', False)
+        # Data read from pdfplumber's text is cached apart from data read from the old docling Markdown.
+        self.slug = self.model.split('/')[-1].replace(':', '-') + ('' if self.direct else f'.{CONVERTER}')
         self.on_step = None  # called with 'converting' / 'reading' when work is not cached
 
     def markdown(self, pdf, sha=None):
         sha = sha or sha_of(pdf)
-        path = self.cache / f'{sha}.md'
+        path = self.cache / f'{sha}.{CONVERTER}.md'
         if not path.exists():
             if self.on_step:
                 self.on_step('converting')
-            path.write_text(convert_pdf(pdf, self.docling, api_key=self.docling_key, auth=self.docling_auth), encoding='utf-8')
+            path.write_text(convert_pdf(pdf), encoding='utf-8')
         return path.read_text(encoding='utf-8')
 
     def commodity(self, pdf, sha=None):

@@ -33,6 +33,9 @@ METHODS = {
     'pdfplumber': ('pdfplumber', 'knihovna bez AI, čte lokální model', 'model 2,3 GB + pár MB'),
     'markitdown': ('MarkItDown', 'knihovna bez AI, čte lokální model', 'model 2,3 GB + pár MB'),
     'pymupdf4llm': ('PyMuPDF4LLM', 'knihovna bez AI, čte lokální model', 'model 2,3 GB + ~25 MB'),
+    'granite-docling-v2-2b': ('Granite Docling V2 2B', 'docling, VLM čte obraz stránky, pak lokální model', 'model 2,3 GB + docling + ~5 GB'),
+    'granite-docling-v2-500m': ('Granite Docling V2 500M', 'docling, VLM čte obraz stránky, pak lokální model', 'model 2,3 GB + docling + ~1,1 GB'),
+    'granite-docling-v1': ('Granite-Docling V1 258M', 'docling, VLM čte obraz stránky, pak lokální model', 'model 2,3 GB + docling + ~0,5 GB'),
     'docling': ('docling', 'modely pro layout a tabulky, čte lokální model', 'model 2,3 GB + docling 2,6 GB'),
     'pypdfium2': ('holý text z PDF', 'jen textová vrstva, čte lokální model', 'model 2,3 GB'),
 }

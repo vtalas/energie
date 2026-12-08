@@ -11,7 +11,7 @@
 #   ENERGIE_SKIP_MODELS=1          do not download the language model now (it downloads on first use)
 #   ENERGIE_NO_OPEN=1              do not open the app at the end
 #
-# --claude (or ENERGIE_MODE=remote; --remote is the older name): only the app, without the local model and docling.
+# --claude (or ENERGIE_MODE=remote; --remote is the older name): only the app, without the local model.
 # Invoices are then read by Claude (API key in the app's Settings) or other remote services. Works on Intel Macs.
 #   curl -fsSL https://raw.githubusercontent.com/vtalas/energie/main/install.sh | zsh -s -- --claude
 set -euo pipefail
@@ -46,8 +46,8 @@ else
   Na tomto Macu jde nainstalovat varianta, kde faktury čte Claude:
   curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | zsh -s -- --claude"
   (( mem_gb >= 8 )) || fail "Lokální model potřebuje aspoň 8 GB paměti, tento Mac má $mem_gb GB. Zkuste variantu --claude."
-  installed=0; [[ -x "$PREFIX/.venv-docling/bin/docling-serve" ]] && installed=1
-  (( installed || free_gb >= 10 )) || fail "Je potřeba aspoň 10 GB volného místa, volno je $free_gb GB."
+  installed=0; [[ -x "$PREFIX/.venv/bin/python" ]] && installed=1
+  (( installed || free_gb >= 5 )) || fail "Je potřeba aspoň 5 GB volného místa, volno je $free_gb GB."
   note "macOS $macos · Apple Silicon · $mem_gb GB paměti · $free_gb GB volného místa"
   (( mem_gb >= 16 )) || note "%F{yellow}S $mem_gb GB paměti bude čtení faktur pomalejší.%f"
 fi
@@ -77,19 +77,22 @@ else
   curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" | tar -xz -C "$tmp/src" --strip-components 1
   note "z github.com/$REPO ($BRANCH)"
 fi
-rsync -a --delete --exclude .venv --exclude .venv-docling "$tmp/src/" "$PREFIX/"
+rsync -a --delete --exclude .venv "$tmp/src/" "$PREFIX/"
+# Versions up to 2026-12 converted PDFs with docling-serve in its own environment (about 2.6 GB): no longer used.
+if [[ -d "$PREFIX/.venv-docling" ]]; then
+  pkill -f "$PREFIX/.venv-docling/bin/docling-serve" 2>/dev/null || true
+  rm -rf "$PREFIX/.venv-docling"
+  note "odstraněn docling (už se nepoužívá)"
+fi
 
-# 4. Python environments: the app and docling-serve live apart, their dependencies would clash
-if [[ $MODE == remote ]]; then step "Instaluji Python a knihovny"; else step "Instaluji Python a knihovny (poprvé to trvá pár minut, stahuje se asi 2,5 GB)"; fi
+# 4. Python environment
+if [[ $MODE == remote ]]; then step "Instaluji Python a knihovny"; else step "Instaluji Python a knihovny (poprvé to trvá pár minut)"; fi
 "$UV" venv --quiet --allow-existing --python "$PYTHON_VERSION" "$PREFIX/.venv"
 "$UV" pip install --quiet --python "$PREFIX/.venv/bin/python" -r "$PREFIX/requirements.txt"
 note "aplikace ✓"
 if [[ $MODE != remote ]]; then
 "$UV" pip install --quiet --python "$PREFIX/.venv/bin/python" -r "$PREFIX/requirements-local.txt"
-note "lokální model (MLX) ✓"
-"$UV" venv --quiet --allow-existing --python "$PYTHON_VERSION" "$PREFIX/.venv-docling"
-"$UV" pip install --quiet --python "$PREFIX/.venv-docling/bin/python" -r "$PREFIX/requirements-docling.txt"
-note "docling-serve ✓"
+note "lokální model (MLX) a čtení PDF ✓"
 fi
 
 # 5. Language model, so that the first invoice does not wait for a 2.3 GB download

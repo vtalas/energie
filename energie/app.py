@@ -15,7 +15,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 import uuid
 import webbrowser
 from pathlib import Path
@@ -27,27 +26,24 @@ from fastapi.responses import FileResponse, HTMLResponse
 from . import analyze as an
 from . import claude
 from .documents import sniff
-from .pipeline import COMMODITIES, DEFAULT_DOCLING, DEFAULT_MODEL, Engine, Library, sha_of
+from .pipeline import COMMODITIES, CONVERTER, DEFAULT_MODEL, Engine, Library, sha_of
 
 HOME = Path(os.environ.get('ENERGIE_HOME', Path.home() / 'Library' / 'Application Support' / 'Energie'))
 STATIC = Path(__file__).parent / 'static'
 # Outside Documents, Desktop and cloud folders, which macOS guards with a permission prompt per app.
 SUGGESTED_LIBRARY = Path.home() / 'Energie'
-# Who reads invoices: 'local' (docling + local model) or 'claude'. An install without the local model starts with Claude.
+# Who reads invoices: 'local' (pdfplumber + local model) or 'claude'. An install without the local model starts with Claude.
 HAS_LOCAL_MODEL = importlib.util.find_spec('mlx_lm') is not None
 DEFAULTS = {
     'library': None,  # chosen by the user on first run
     'reader': 'local' if HAS_LOCAL_MODEL else 'claude',
     'claude_model': claude.DEFAULT_MODEL, 'claude_key': None,
-    'docling_url': DEFAULT_DOCLING,
-    # Run when docling-serve does not answer; empty = start it yourself.
-    'docling_start': str(Path(__file__).resolve().parent.parent / 'scripts' / 'start_docling.sh'),
     'model': DEFAULT_MODEL,
-    # Optional remote services. Empty = everything local. Keys are stored in config.json (mode 600).
-    'docling_key': None, 'docling_auth': 'x-api-key',
+    # Optional remote model. Empty = everything local. Keys are stored in config.json (mode 600).
     'llm_url': None, 'llm_model': None, 'llm_key': None,
 }
-LOCAL_DOCLING = DEFAULT_DOCLING
+# Left in config.json by versions that converted PDFs with docling-serve.
+OBSOLETE = ('docling_url', 'docling_start', 'docling_key', 'docling_auth')
 STEPS = {'queued': 'čeká', 'converting': 'převádím na text', 'detecting': 'rozpoznávám', 'reading': 'čtu fakturu'}
 
 
@@ -56,6 +52,8 @@ def load_config():
     cfg = dict(DEFAULTS)
     if path.exists():
         cfg.update(json.loads(path.read_text(encoding='utf-8')))
+    for key in OBSOLETE:
+        cfg.pop(key, None)
     return cfg
 
 
@@ -74,7 +72,6 @@ class State:
         self.builds = {c: idle_build() for c in COMMODITIES}
         self.dirty = set()  # commodities whose report waits for a rebuild
         self.batch = None  # one drop / rebuild and everything that follows until the queue drains
-        self.docling = 'unknown'
         self.queue = queue.Queue()
         self.token = secrets.token_urlsafe(24)
 
@@ -85,8 +82,7 @@ class State:
     def engine(self):
         c = self.cfg
         model = (c.get('llm_model') or c['model']) if c.get('llm_url') else c['model']
-        return Engine(HOME / 'cache', c['docling_url'], model, log=lambda m: print(m, file=sys.stderr),
-                      docling_key=c.get('docling_key'), docling_auth=c.get('docling_auth') or 'x-api-key',
+        return Engine(HOME / 'cache', model, log=lambda m: print(m, file=sys.stderr),
                       llm_url=c.get('llm_url'), llm_key=c.get('llm_key'),
                       claude_model=c.get('claude_model') if c.get('reader') == 'claude' else None,
                       claude_key=c.get('claude_key'))
@@ -119,19 +115,6 @@ def idle_build(error=None):
 S = State()
 
 
-def is_local(url):
-    from urllib.parse import urlparse
-    return (urlparse(url).hostname or '') in ('127.0.0.1', 'localhost', '::1')
-
-
-def docling_ok(url):
-    try:
-        with urllib.request.urlopen(url.rstrip('/') + '/health', timeout=3) as r:
-            return r.status == 200
-    except OSError:
-        return False
-
-
 def needs_claude_key():
     """Claude mode with no key anywhere the SDK looks: Settings, ANTHROPIC_API_KEY, an `ant auth login` profile."""
     c = S.cfg
@@ -139,37 +122,10 @@ def needs_claude_key():
             and not (Path.home() / '.config' / 'anthropic').exists())
 
 
-def docling_state():
+def reader():
+    """Who reads invoices, for the status pill: 'claude', 'remote' (another API) or 'local'."""
     c = S.cfg
-    if c.get('reader') == 'claude':
-        return 'claude'
-    return 'remote' if not is_local(c['docling_url']) else 'ok' if docling_ok(c['docling_url']) else 'down'
-
-
-def ensure_docling():
-    url, start = S.cfg['docling_url'], S.cfg.get('docling_start')
-    if not is_local(url):
-        S.docling = 'remote'  # hosted service: nothing to start, errors surface per request
-        return
-    if docling_ok(url):
-        S.docling = 'ok'
-        return
-    if not start or not Path(start).exists():
-        S.docling = 'down'
-        raise RuntimeError(f'docling-serve na {url} neběží')
-    S.docling = 'starting'
-    started = subprocess.run(['/bin/zsh', start], capture_output=True, text=True, timeout=60, start_new_session=True)
-    if started.returncode:
-        S.docling = 'down'
-        raise RuntimeError('Lokální docling není nainstalovaný nebo nejde spustit. V Nastavení zadejte vzdálenou službu. '
-                           + (started.stderr or started.stdout).strip()[:200])
-    for _ in range(120):
-        time.sleep(1)
-        if docling_ok(url):
-            S.docling = 'ok'
-            return
-    S.docling = 'down'
-    raise RuntimeError('docling-serve se nepodařilo spustit, viz jeho server.log')
+    return 'claude' if c.get('reader') == 'claude' else 'remote' if c.get('llm_url') else 'local'
 
 
 def run_import(job, engine, dirty):
@@ -187,9 +143,8 @@ def run_import(job, engine, dirty):
         # A PDF lying in the library outside a year folder (put there in Finder) is filed from where it is.
         src = existing or tmp
         if not engine.direct:  # Claude reads the file itself
-            if not (HOME / 'cache' / f'{sha}.md').exists():
+            if not (HOME / 'cache' / f'{sha}.{CONVERTER}.md').exists():
                 S.job(job['id'], status='converting')
-                ensure_docling()
             engine.markdown(src, sha)
         S.job(job['id'], status='detecting')
         commodity = engine.commodity(src, sha)
@@ -251,9 +206,6 @@ def run_build(commodity, engine):
             shutil.rmtree(out, ignore_errors=True)
             S.builds[commodity] = idle_build()
             return
-        if not engine.direct and any(not (HOME / 'cache' / f'{sha_of(f)}.md').exists() for f in pdfs):
-            build['step'] = 'docling'
-            ensure_docling()
         engine.on_step = lambda step: build.update(step=step)
         result = engine.build(commodity, pdfs, out, lib.readings(commodity),
                               on_file=lambda i, n, f: build.update(i=i, file=Path(f).name, step='cache'))
@@ -267,7 +219,7 @@ def run_build(commodity, engine):
 
 
 def worker():
-    """One thread does all the heavy work: docling and the MLX model run one document at a time."""
+    """One thread does all the heavy work: the MLX model reads one document at a time."""
     while True:
         kind, payload = S.queue.get()
         engine = S.engine()
@@ -326,7 +278,7 @@ def state():
         jobs = [{k: v for k, v in j.items() if not k.startswith('_')} | {'step': STEPS.get(j['status'])} for j in S.jobs]
     lib = S.cfg.get('library')
     return {
-        'library': lib, 'suggested_library': str(SUGGESTED_LIBRARY), 'needs_claude_key': needs_claude_key(), 'library_exists': bool(lib) and Path(lib).is_dir(), 'docling': S.docling, 'busy': S.queue.unfinished_tasks > 0,
+        'library': lib, 'suggested_library': str(SUGGESTED_LIBRARY), 'needs_claude_key': needs_claude_key(), 'library_exists': bool(lib) and Path(lib).is_dir(), 'reader': reader(), 'busy': S.queue.unfinished_tasks > 0,
         'jobs': jobs, 'builds': S.builds, 'reports': reports, 'pending_builds': sorted(S.dirty), 'batch': S.batch, 'now': time.time(),
         'labels': {c: {k: an.LABELS[c][k] for k in ('name', 'title', 'U', 'folder')} for c in COMMODITIES},
     }
@@ -364,9 +316,6 @@ async def import_files(files: list[UploadFile] = File(...)):
 def public_settings():
     c = S.cfg
     return {
-        'docling_mode': 'local' if is_local(c['docling_url']) else 'remote',
-        'docling_url': '' if is_local(c['docling_url']) else c['docling_url'], 'docling_auth': c.get('docling_auth') or 'x-api-key',
-        'docling_key_set': bool(c.get('docling_key')),
         'llm_mode': 'remote' if c.get('llm_url') else 'local', 'llm_url': c.get('llm_url') or '',
         'llm_model': c.get('llm_model') or '', 'llm_key_set': bool(c.get('llm_key')), 'local_model': c['model'],
         'reader': c.get('reader') or 'local', 'has_local_model': HAS_LOCAL_MODEL,
@@ -393,29 +342,20 @@ async def set_settings(request: Request):
             c['claude_key'] = b['claude_key'] or None
         S.cfg = c
         save_config(c)
-        S.docling = docling_state()
         return public_settings()
     if not HAS_LOCAL_MODEL and b.get('llm_mode') != 'remote':
         raise HTTPException(400, 'Lokální model není nainstalovaný. Zvolte Claude nebo vzdálené API.')
     c['reader'] = 'local'
-    if b.get('docling_mode') == 'remote':
-        if not (b.get('docling_url') or '').startswith(('http://', 'https://')):
-            raise HTTPException(400, 'Zadejte adresu vzdáleného doclingu (https://…).')
-        c['docling_url'], c['docling_auth'] = b['docling_url'].rstrip('/'), b.get('docling_auth') or 'x-api-key'
-    else:
-        c['docling_url'] = LOCAL_DOCLING
     if b.get('llm_mode') == 'remote':
         if not (b.get('llm_url') or '').startswith(('http://', 'https://')) or not b.get('llm_model'):
             raise HTTPException(400, 'Zadejte adresu API (https://…/v1) a název modelu.')
         c['llm_url'], c['llm_model'] = b['llm_url'].rstrip('/'), b['llm_model'].strip()
     else:
         c['llm_url'] = None
-    for key in ('docling_key', 'llm_key'):
-        if b.get(key) is not None:
-            c[key] = b[key] or None
+    if b.get('llm_key') is not None:
+        c['llm_key'] = b['llm_key'] or None
     S.cfg = c
     save_config(c)
-    S.docling = docling_state()
     return public_settings()
 
 
@@ -512,7 +452,6 @@ def main(argv=None):
     threading.Thread(target=server.run, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     # No library scan at startup: reports from the last run are shown as they are, rebuilds follow imports or the button.
-    S.docling = docling_state()
     while not server.started:
         time.sleep(0.05)
     url = f'http://127.0.0.1:{port}/'

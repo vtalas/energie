@@ -1,4 +1,4 @@
-"""Claude API (Anthropic): reads the invoice file itself, PDF or photo, so docling is not needed.
+"""Claude API (Anthropic): reads the invoice file itself, PDF or photo, with no conversion to text first.
 
 Credentials: the key from Settings, else whatever the Anthropic SDK finds (ANTHROPIC_API_KEY, `ant auth login`).
 """
@@ -6,12 +6,13 @@ import base64
 
 from .documents import load
 
-DEFAULT_MODEL = 'claude-opus-5-5'
+# Haiku: 39/40 invoices right in the benchmark (Opus and Sonnet 40/40) at a fraction of the price.
+DEFAULT_MODEL = 'claude-haiku-5-5'
 # id -> label for Settings, with the price per million input / output tokens
 MODELS = {
-    'claude-opus-5-5': 'Claude Opus 5.5 · nejpřesnější · $4 / $20',
+    'claude-haiku-5-5': 'Claude Haiku 5.5 · doporučený, nejlevnější · $0,10 / $0,50',
     'claude-sonnet-5-5': 'Claude Sonnet 5.5 · $2 / $10',
-    'claude-haiku-5-5': 'Claude Haiku 5.5 · nejlevnější · $0,10 / $0,50',
+    'claude-opus-5-5': 'Claude Opus 5.5 · nejpřesnější · $4 / $20',
 }
 # Models with a server-side fallback when a safety classifier declines a request (Haiku has none).
 FALLBACKS = {'claude-opus-5-5', 'claude-sonnet-5-5'}
@@ -19,7 +20,7 @@ FALLBACKS = {'claude-opus-5-5', 'claude-sonnet-5-5'}
 
 class Claude:
     remote = True
-    reads_files = True  # the pipeline passes the file instead of docling's Markdown
+    reads_files = True  # the pipeline passes the file instead of Markdown
 
     def __init__(self, model=DEFAULT_MODEL, api_key=None, effort='medium'):
         self.model, self.api_key, self.effort = model, api_key, effort

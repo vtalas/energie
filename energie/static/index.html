@@ -21,7 +21,7 @@ h1 span{display:inline-block;width:10px;height:10px;border-radius:50%;margin-rig
 .btn:hover{border-color:var(--muted)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .pill{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);white-space:nowrap}
-.pill.ok{color:var(--ok);border-color:currentColor}.pill.starting{color:var(--amber);border-color:currentColor}.pill.down{color:var(--muted)}.pill.remote{color:var(--amber);border-color:currentColor}
+.pill.ok{color:var(--ok);border-color:currentColor}.pill.starting{color:var(--amber);border-color:currentColor}.pill.down{color:var(--muted)}.pill.remote,.pill.claude{color:var(--amber);border-color:currentColor}
 
 .drop{margin-top:18px;border:2px dashed var(--line);border-radius:14px;background:var(--card);padding:26px 20px;text-align:center;transition:.15s}
 .drop b{font-size:17px;display:block}
@@ -112,23 +112,14 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
 <div class="modal" id="settings" hidden><div class="dialog form" role="dialog" aria-modal="true" aria-labelledby="sTitle">
   <div class="mhead"><b id="sTitle">Nastavení</b></div>
   <fieldset><legend>Kdo čte faktury</legend>
-    <label class="opt"><input type="radio" name="reader" value="local"><span>Tento Mac<small id="localNote">docling převede PDF a fotky na text s tabulkami, lokální model z něj vyčte údaje. Nic neodchází z Macu.</small></span></label>
-    <label class="opt"><input type="radio" name="reader" value="claude"><span>Claude (Anthropic)<small>Čte PDF i fotky faktur přímo, docling ani lokální model nejsou potřeba. Potřebuje API klíč z console.anthropic.com, platí se za použití (faktura vyjde řádově na desetníky až koruny).</small></span></label>
+    <label class="opt"><input type="radio" name="reader" value="local"><span>Tento Mac<small id="localNote">Z PDF se vytáhne text s tabulkami a lokální model z něj vyčte údaje. Nic neodchází z Macu. Fotky a skeny bez textu lokálně přečíst nejde.</small></span></label>
+    <label class="opt"><input type="radio" name="reader" value="claude"><span>Claude (Anthropic)<small>Čte PDF, fotky i skeny faktur přímo, přesněji než lokální model. Potřebuje API klíč z console.anthropic.com, platí se za použití (faktura vyjde řádově na desetníky až koruny).</small></span></label>
     <div class="fields" id="claudeFields">
       <label class="f">Model<select name="claude_model"></select></label>
       <label class="f">API klíč<input type="password" name="claude_key" autocomplete="off" placeholder="sk-ant-…"></label>
     </div>
   </fieldset>
   <div id="localFields">
-  <fieldset><legend>Převod PDF a fotek na text (docling)</legend>
-    <label class="opt"><input type="radio" name="docling_mode" value="local"><span>Lokálně<small>docling-serve na tomto Macu, spouští se sám</small></span></label>
-    <label class="opt"><input type="radio" name="docling_mode" value="remote"><span>Vzdálená služba<small>IBM watsonx Docling, RunDocling nebo vlastní server s docling-serve</small></span></label>
-    <div class="fields" id="doclingFields">
-      <label class="f">Adresa<input type="text" name="docling_url" placeholder="https://…"></label>
-      <label class="f">API klíč<input type="password" name="docling_key" autocomplete="off"></label>
-      <label class="f">Jak posílat klíč<select name="docling_auth"><option value="x-api-key">X-Api-Key (docling-serve, IBM)</option><option value="bearer">Authorization: Bearer (RunDocling)</option></select></label>
-    </div>
-  </fieldset>
   <fieldset><legend>Čtení faktur (jazykový model)</legend>
     <label class="opt"><input type="radio" name="llm_mode" value="local"><span>Lokální model<small id="localModel"></small></span></label>
     <label class="opt"><input type="radio" name="llm_mode" value="remote"><span>API kompatibilní s OpenAI<small>OpenAI, OpenRouter, nebo Ollama / LM Studio na jiném počítači</small></span></label>
@@ -147,7 +138,7 @@ iframe{width:100%;border:0;display:block;min-height:400px;background:transparent
 <main>
   <header>
     <h1><span style="background:var(--plyn)"></span><span style="background:var(--elektrina)"></span><span style="background:var(--voda)"></span> Energie</h1>
-    <span id="docling" class="pill down">docling</span>
+    <span id="reader" class="pill ok">čte tento Mac</span>
     <div class="lib">Knihovna <code id="lib" title=""></code>
       <button class="btn" id="pick">Změnit</button>
       <button class="btn" id="openSettings">Nastavení</button>
@@ -312,17 +303,16 @@ function render() {
   $('setup').hidden = !!state.library;
   for (const id of ['drop', 'tabs', 'bar', 'view']) $(id).hidden = !state.library;
   $('suggested').textContent = state.suggested_library.replace(/^\/Users\/[^/]+/, '~');
-  const d = $('docling');
-  d.className = 'pill ' + state.docling;
-  d.textContent = {ok: 'docling běží', starting: 'spouštím docling…', down: 'docling stojí', remote: 'docling vzdálený', claude: 'čte Claude', unknown: 'docling'}[state.docling];
-  d.title = state.docling === 'down' ? 'Spustí se sám při prvním importu nového PDF' : '';
+  const r = $('reader');
+  r.className = 'pill ' + (state.reader === 'local' ? 'ok' : state.reader);
+  r.textContent = {local: 'čte tento Mac', remote: 'čte vzdálené API', claude: 'čte Claude'}[state.reader];
   renderJobs(); renderTabs(); renderView(); renderModal();
 }
 
 
 // ---- progress modal
 const JOB_STEPS = [['converting', 'Převod na text'], ['detecting', 'Rozpoznání'], ['reading', 'Čtení faktury'], ['placed', 'Zařazení']];
-const BUILD_STEP = {cache: 'z cache', place: 'čtu adresu odběrného místa', converting: 'převádím PDF', reading: 'čtu fakturu modelem', render: 'kreslím report', docling: 'spouštím docling'};
+const BUILD_STEP = {cache: 'z cache', place: 'čtu adresu odběrného místa', converting: 'převádím PDF', reading: 'čtu fakturu modelem', render: 'kreslím report'};
 const DONE_TEXT = {placed: 'zařazeno', duplicate: 'duplicita', rejected: 'odmítnuto', error: 'chyba'};
 let hiddenBatch = localStorage.getItem('hiddenBatch'), closedBatch = localStorage.getItem('closedBatch');
 const dur = s => s == null ? '' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`;
@@ -364,7 +354,7 @@ function renderModal() {
     html += `<div class="sec"><h3>Import<span>${finished.length} / ${jobs.length}</span></h3>` +
       `<div class="prog"><i style="width:${finished.length / jobs.length * 100}%"></i></div>`;
     if (cur) {
-      const steps = state.docling === 'claude' ? JOB_STEPS.slice(1) : JOB_STEPS;  // Claude reads the file itself
+      const steps = state.reader === 'claude' ? JOB_STEPS.slice(1) : JOB_STEPS;  // Claude reads the file itself
       const idx = steps.findIndex(([k]) => k === cur.status);
       html += `<div class="cur"><div class="fn" title="${esc(cur.name)}">${esc(cur.name)}</div><div class="steps">` +
         steps.map(([k, label], i) => `<span class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${label}${i === idx ? ' · ' + dur(now - cur.step_started) : ''}</span>`).join('') +
@@ -408,10 +398,8 @@ function syncSettings() {
   const claude = radio('reader') === 'claude';
   $('claudeFields').hidden = !claude;
   $('localFields').hidden = claude;
-  $('doclingFields').hidden = radio('docling_mode') !== 'remote';
   $('llmFields').hidden = radio('llm_mode') !== 'remote';
   const out = [];
-  if (radio('docling_mode') === 'remote') out.push('celé PDF faktury');
   if (radio('llm_mode') === 'remote') out.push('text faktury');
   $('privacy').hidden = !claude && !out.length;
   $('privacy').innerHTML = claude
@@ -420,21 +408,21 @@ function syncSettings() {
 }
 $('openSettings').onclick = async () => {
   const st = await (await fetch('/api/settings')).json();
-  for (const n of ['reader', 'docling_mode', 'llm_mode']) F().querySelector(`[name=${n}][value=${st[n]}]`).checked = true;
+  for (const n of ['reader', 'llm_mode']) F().querySelector(`[name=${n}][value=${st[n]}]`).checked = true;
   val('claude_model').innerHTML = Object.entries(st.claude_models).map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
   val('claude_model').value = st.claude_model;
   if (!st.has_local_model) $('localNote').textContent = 'Lokální model není nainstalovaný (instalace bez něj). Jde použít jen se vzdáleným API níže.';
-  for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model']) val(n).value = st[n];
-  for (const n of ['docling_key', 'llm_key', 'claude_key']) { val(n).value = ''; val(n).placeholder = st[n + '_set'] ? 'uložený (prázdné = ponechat)' : n === 'claude_key' ? 'sk-ant-… (prázdné = ANTHROPIC_API_KEY)' : ''; }
+  for (const n of ['llm_url', 'llm_model']) val(n).value = st[n];
+  for (const n of ['llm_key', 'claude_key']) { val(n).value = ''; val(n).placeholder = st[n + '_set'] ? 'uložený (prázdné = ponechat)' : n === 'claude_key' ? 'sk-ant-… (prázdné = ANTHROPIC_API_KEY)' : ''; }
   $('localModel').textContent = st.local_model + ' přes MLX, potřebuje Apple Silicon';
   $('sErr').textContent = ''; syncSettings(); $('settings').hidden = false;
 };
 F().addEventListener('change', syncSettings);
 $('sCancel').onclick = () => { $('settings').hidden = true; };
 $('sSave').onclick = async () => {
-  const body = {reader: radio('reader'), docling_mode: radio('docling_mode'), llm_mode: radio('llm_mode')};
-  for (const n of ['docling_url', 'docling_auth', 'llm_url', 'llm_model', 'claude_model']) body[n] = val(n).value.trim();
-  for (const n of ['docling_key', 'llm_key', 'claude_key']) if (val(n).value) body[n] = val(n).value.trim();
+  const body = {reader: radio('reader'), llm_mode: radio('llm_mode')};
+  for (const n of ['llm_url', 'llm_model', 'claude_model']) body[n] = val(n).value.trim();
+  for (const n of ['llm_key', 'claude_key']) if (val(n).value) body[n] = val(n).value.trim();
   try { await post('/api/settings', body); $('settings').hidden = true; refresh(); } catch (err) {
     try { $('sErr').textContent = JSON.parse(err.message).detail; } catch { $('sErr').textContent = err.message; }
   }
